@@ -1,4 +1,5 @@
 /** Everything about the pet that isn't drawing: needs, illness, bond, tricks and time. */
+import { BREEDS, breedFor, breedOf, PLAIN, type Style } from "./breeds";
 import { saveKey } from "./copy";
 import { type Food, type IllKind, type Item, type Kind, SPECIES, illness } from "./species";
 
@@ -21,6 +22,7 @@ export interface Ill {
 export interface Past {
   name: string;
   kind: Kind;
+  breed?: string;
   colour: string;
   days: number;
   tricks: number;
@@ -31,7 +33,10 @@ export interface Pet {
   kind: Kind;
   adopted: boolean; // once true, her kind never changes
   name: string;
+  breed: string; // "" is a plain one, as every pet was before breeds came
+  style: Style;
   colour: string;
+  cared: number; // the day her breed's own job was last done
   age: number;
   clock: number;
   food: number;
@@ -61,12 +66,16 @@ export interface Pet {
 /** A new pet. After a loss it's always the same kind of animal, because this copy is hers for good. */
 export function fresh(old?: Pet, kind: Kind = old?.kind ?? "dog"): Pet {
   const sp = SPECIES[kind];
+  const breed = old?.kind === kind ? old.breed : BREEDS[kind][0]!.id;
   return {
     v: 1,
     kind,
     adopted: false,
     name: sp.name,
-    colour: sp.coats[0]!.id,
+    breed,
+    style: { ...PLAIN },
+    colour: breedOf(kind, breed).coats[0]!.id,
+    cared: -1,
     age: 0,
     clock: 0.36,
     food: 26,
@@ -132,13 +141,14 @@ export function live(p: Pet, days: number, away = false, rnd: () => number = Mat
       p.lights = true;
     } else if (!p.asleep && p.rest <= 4) p.asleep = true;
     const slow = p.asleep ? 0.45 : 1;
+    const more = breedOf(p.kind, p.breed).need ?? {};
     const toys = 1 - 0.09 * SPECIES[p.kind].toys.filter((o) => p.owned.includes(o.id)).length;
-    p.food = clamp(p.food - DROP.food * d * slow);
-    p.water = clamp(p.water - DROP.water * d * slow);
-    p.clean = clamp(p.clean - DROP.clean * d * slow);
-    p.fun = clamp(p.fun - DROP.fun * d * toys * (p.asleep ? 0.15 : 1));
+    p.food = clamp(p.food - DROP.food * (more.food ?? 1) * d * slow);
+    p.water = clamp(p.water - DROP.water * (more.water ?? 1) * d * slow);
+    p.clean = clamp(p.clean - DROP.clean * (more.clean ?? 1) * d * slow);
+    p.fun = clamp(p.fun - DROP.fun * (more.fun ?? 1) * d * toys * (p.asleep ? 0.15 : 1));
     // Sleeping with the light on is poor sleep.
-    p.rest = clamp(p.rest + (p.asleep ? (p.lights ? 150 : 260) : -DROP.rest) * d);
+    p.rest = clamp(p.rest + (p.asleep ? (p.lights ? 150 : 260) : -DROP.rest * (more.rest ?? 1)) * d);
 
     let harm = 0;
     for (const n of NEEDS) harm += HARM[n] * Math.max(0, (30 - p[n]) / 30);
@@ -173,7 +183,7 @@ function die(p: Pet) {
       : p.ill
         ? `She had ${illness(p.kind, p.ill.kind).name} and it wasn't treated in time.`
         : "She was too weak to go on.";
-  p.past = [{ kind: p.kind, name: p.name, colour: p.colour, days: Math.max(1, Math.floor(p.age) + 1), tricks: learned(p) }, ...p.past].slice(0, 5);
+  p.past = [{ kind: p.kind, name: p.name, breed: p.breed, colour: p.colour, days: Math.max(1, Math.floor(p.age) + 1), tricks: learned(p) }, ...p.past].slice(0, 5);
 }
 
 export function love(p: Pet, n: number) {
@@ -221,6 +231,20 @@ export function amuse(p: Pet, n: number, coins = 0) {
   p.fun = clamp(p.fun + n);
   p.coins += coins;
   love(p, n / 10);
+}
+
+/** Whether the extra care her breed needs is still to do today. */
+export const jobDue = (p: Pet) => !!breedOf(p.kind, p.breed).job && p.alive && Math.floor(p.age) !== p.cared;
+export function doJob(p: Pet): string {
+  const { job } = breedOf(p.kind, p.breed);
+  if (!job) return "";
+  if (!jobDue(p)) return "That's done for today.";
+  p.cared = Math.floor(p.age);
+  p.health = clamp(p.health + 6);
+  p.clean = clamp(p.clean + 10);
+  love(p, 3);
+  p.coins += 2;
+  return job.done;
 }
 
 export function dose(p: Pet): string {
@@ -290,7 +314,7 @@ export function save(p: Pet) {
 export function load(): Pet {
   try {
     const p = JSON.parse(localStorage.getItem(saveKey()) ?? "null") as Pet | null;
-    if (p?.v === 1 && p.kind in SPECIES) return { ...fresh(undefined, p.kind), ...p };
+    if (p?.v === 1 && p.kind in SPECIES) return { ...fresh(undefined, p.kind), ...p, breed: p.breed ?? breedFor(p.kind, p.colour), style: { ...PLAIN, ...p.style } };
   } catch {
     // Fall through to choosing a pet.
   }
