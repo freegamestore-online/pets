@@ -12,6 +12,9 @@ import * as K from "./kitchen";
 import { type Extra, fillers, moveBeast, moveFish, QUICK } from "./moves";
 import { paintParrot } from "./parrot";
 import { type Env, Fetch, type Play, Pop, Rings, Runner, Wand, Wheel } from "./plays";
+import { beast } from "./homes2";
+import { breedOf, choices, eyeTint, PLAIN, SIZES, type Style, wearTint } from "./breeds";
+import type { Dress } from "./looks";
 import * as S from "./sim";
 import { type Danger, type Food, type GameId, type Item, type Kind, SPECIES, type Trick } from "./species";
 import { drawThing } from "./things";
@@ -123,7 +126,10 @@ export class Stage {
   }
 
   private get den() {
-    return H.DENS[this.pet.kind];
+    const d = H.DENS[this.pet.kind];
+    const z = SIZES[this.pet.style.size] ?? 1;
+    const { kind, breed } = this.pet;
+    return bird(kind) || kind === "fish" || kind === "tortoise" ? { ...d, size: d.size * z, top: d.top * z } : { ...d, ...beast(kind, d.size * z, d.waterX, d.y, breed) };
   }
   private get sp() {
     return SPECIES[this.pet.kind];
@@ -324,7 +330,7 @@ export class Stage {
   /* ---------- what the buttons do ---------- */
 
   /** Try an animal or a coat before the choice is made. */
-  dress(kind: Kind, colour: string) {
+  dress(kind: Kind, look: { breed?: string; colour?: string; style?: Partial<Style> } = {}) {
     const p = this.pet;
     if (p.adopted) return;
     if (p.kind !== kind) {
@@ -339,7 +345,41 @@ export class Stage {
       this.audio.wake();
       this.audio.chirp();
     }
-    this.pet.colour = colour;
+    const q = this.pet;
+    if (look.breed !== undefined && look.breed !== q.breed && !q.past.length) {
+      const was = q.colour;
+      q.breed = look.breed;
+      const { coats } = breedOf(kind, q.breed);
+      q.colour = (coats.find((c) => c.id === was) ?? coats[0]!).id;
+      q.style = { ...PLAIN, wear: q.style.wear };
+      this.play("happy", 1.2);
+    }
+    if (look.colour) q.colour = look.colour;
+    // Markings and eyes that don't go with this breed or colour are dropped.
+    const kept = { ...q.style, ...look.style };
+    for (const k of Object.keys(kept) as (keyof Style)[]) if (!choices(kind, q.breed, q.colour).some((c) => c.key === k && c.list.some((o) => o.id === kept[k]))) kept[k] = "";
+    q.style = kept;
+    this.emit();
+  }
+
+  /** A new collar or leg ring, at any time. */
+  wear(id: string) {
+    this.pet.style = { ...this.pet.style, wear: id };
+    S.save(this.pet);
+    this.emit();
+  }
+
+  /** The extra care her breed needs. */
+  job() {
+    const due = S.jobDue(this.pet);
+    const said = S.doJob(this.pet);
+    if (due && !this.pet.asleep) {
+      this.play("happy", 1.4);
+      this.hearts(4);
+      this.audio.chirp();
+    }
+    S.save(this.pet);
+    this.say(said);
     this.emit();
   }
 
@@ -438,7 +478,7 @@ export class Stage {
     const n = Math.min(12, Math.ceil((100 - this.pet.clean) / 8));
     if (n < 2) return this.say(this.sp.clean.already);
     this.mode = "clean";
-    this.messes = Array.from({ length: n }, (_, i) => H.messAt(this.pet.kind, i));
+    this.messes = Array.from({ length: n }, (_, i) => H.messAt(this.pet.kind, i, this.pet.breed, SIZES[this.pet.style.size]));
     this.act = { name: "none", t: 0, len: 0 };
     this.hop = null;
     if (H.onHer(this.pet.kind)) {
@@ -1401,11 +1441,12 @@ export class Stage {
       return;
     }
     const young = S.isYoung(p);
-    const ak = `${p.kind}${p.colour}${young}${this.w}x${this.h}`;
+    const ak = `${p.kind}${p.breed}${p.colour}${Object.values(p.style)}${young}${this.w}x${this.h}`;
     if (ak !== this.artKey) {
       this.artKey = ak;
       const res = Math.min(5, this.s * d * 1.1 * Math.max(1, this.den.size));
-      this.art = p.kind === "budgie" ? paintBird(p.colour, young, res) : p.kind === "fish" ? paintFish(p.colour, young, res) : p.kind === "parrot" ? paintParrot(p.colour, young, res) : p.kind === "tortoise" ? paintTortoise(p.colour, young, res) : paintBeast(g, p.kind, p.colour, young, res);
+      const dress: Dress = { breed: p.breed, colour: p.colour, mark: p.style.mark, eye: eyeTint(p.kind, p.style.eyes), wear: wearTint(p.style.wear) || undefined };
+      this.art = p.kind === "budgie" ? paintBird(dress, young, res) : p.kind === "fish" ? paintFish(dress, young, res) : p.kind === "parrot" ? paintParrot(dress, young, res) : p.kind === "tortoise" ? paintTortoise(dress, young, res) : paintBeast(g, p.kind, dress, young, res);
     }
     if (this.game?.run.draw) {
       g.lineCap = "round";
@@ -1456,7 +1497,7 @@ export class Stage {
     if (!stable) K.drawPan(g, v, smoke, this.t);
     if (H.onHer(p.kind) && this.mode !== "clean" && p.adopted) H.drawHints(g, p);
     H.drawHome(g, v, p, { t: this.t, night: this.night, tint: this.foodTint, hazard: bad, bell: this.bell, crumbs: this.crumbs > 0, turn: this.wheel });
-    const messes = this.mode === "clean" ? this.messes : H.onHer(p.kind) || !p.adopted ? [] : Array.from({ length: Math.min(12, Math.floor((100 - p.clean) / 8)) }, (_, i) => H.messAt(p.kind, i));
+    const messes = this.mode === "clean" ? this.messes : H.onHer(p.kind) || !p.adopted ? [] : Array.from({ length: Math.min(12, Math.floor((100 - p.clean) / 8)) }, (_, i) => H.messAt(p.kind, i, p.breed, SIZES[p.style.size]));
     const over = p.kind === "fish" || H.onHer(p.kind);
     if (!over) for (const x of messes) H.drawMess(g, p.kind, x);
     if (p.ill && p.ill.doses > 0) H.drawCare(g, p);
