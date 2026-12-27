@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { BREEDS, breedOf, choices, type Style } from "../game/breeds";
 import { atHome } from "../game/copy";
-import type { Own, Pet } from "../game/sim";
+import type { Own, Pet, Sex } from "../game/sim";
 import { type Kind, KINDS, SPECIES } from "../game/species";
 import type { Stage } from "../game/stage";
 import { voice } from "../game/voice";
+import { he } from "../game/words";
 import { Btn, Icon } from "./bits";
+import { GirlBoy } from "./family";
 
 const box = (on: boolean) => `min-w-0 rounded-xl border-2 bg-panel font-bold leading-tight ${on ? "border-accent" : "border-line"}`;
 
@@ -33,7 +35,7 @@ export function Adopt({ stage, pet, more }: { stage: Stage; pet: Pet; more: () =
         </div>
         <p className="text-center text-[13px] font-medium leading-tight text-muted">One kind of pet for each icon. Choose well. Your pet stays with you.</p>
         <div className="flex gap-1.5">
-          {!atHome() && <Btn className="grid place-items-center" aria-label="Add her to your home screen" onClick={more}><Icon name="home" /></Btn>}
+          {!atHome() && <Btn className="grid place-items-center" aria-label="Add Pets to your home screen" onClick={more}><Icon name="home" /></Btn>}
           <Btn look="main" className="flex-1 text-[16px]" onClick={() => setStep(1)}>Choose the {sp.one}</Btn>
         </div>
       </div>
@@ -41,7 +43,7 @@ export function Adopt({ stage, pet, more }: { stage: Stage; pet: Pet; more: () =
   if (step === 1)
     return (
       <div className="mx-auto grid w-full max-w-[420px] gap-1.5">
-        <div className="grid grid-cols-2 gap-1" role="group" aria-label="Choose her breed">
+        <div className="grid grid-cols-2 gap-1" role="group" aria-label="Choose a breed">
           {BREEDS[pet.kind].map((b) => (
             <button key={b.id} type="button" aria-pressed={pet.breed === b.id} onClick={() => stage.dress(pet.kind, { breed: b.id })} className={`min-h-[48px] px-1 text-[15px] ${box(pet.breed === b.id)}`}>{b.name}</button>
           ))}
@@ -70,8 +72,8 @@ export function Adopt({ stage, pet, more }: { stage: Stage; pet: Pet; more: () =
 interface LooksProps {
   kind: Kind;
   breed: string;
-  look: Pick<Own, "colour" | "style">;
-  dress: (o: { colour?: string; style?: Partial<Style> }) => void;
+  look: Pick<Own, "colour" | "style" | "sex">;
+  dress: (o: { colour?: string; style?: Partial<Style>; sex?: Sex }) => void;
   name: string;
   setName: (s: string) => void;
   back?: () => void;
@@ -92,7 +94,7 @@ export function Looks({ kind, breed, look, dress, name, setName, back, backLabel
         ))}
       </div>
       {at ? <Options key={at.key} label={at.label} list={at.list} value={look.style[at.key]} pick={(id) => dress({ style: { [at.key]: id } })} /> : (
-        <div className="flex gap-1" role="group" aria-label="Her color">
+        <div className="flex gap-1" role="group" aria-label="Color">
           {breedOf(kind, breed).coats.map((c) => (
             <button key={c.id} type="button" aria-label={c.name} aria-pressed={look.colour === c.id} onClick={() => dress({ colour: c.id })} className={`grid h-[44px] flex-1 place-items-center ${box(look.colour === c.id)}`}>
               {/* dynamic: her colours */}
@@ -101,13 +103,13 @@ export function Looks({ kind, breed, look, dress, name, setName, back, backLabel
           ))}
         </div>
       )}
-      <label className="flex items-center gap-2 text-[15px] font-semibold">
-        Name
-        <input value={name} maxLength={12} onChange={(e) => setName(e.target.value)} className="h-[44px] min-w-0 flex-1 select-text rounded-xl border border-line bg-panel px-3 text-[16px]" />
-      </label>
+      <div className="flex gap-1.5">
+        <GirlBoy value={look.sex} pick={(sex) => dress({ sex })} />
+        <input aria-label="Name" value={name} maxLength={12} onChange={(e) => setName(e.target.value)} className="h-[44px] min-w-0 flex-1 select-text rounded-xl border border-line bg-panel px-3 text-[16px]" />
+      </div>
       <div className="flex gap-1.5">
         {back && <Btn onClick={back}>{backLabel}</Btn>}
-        <button type="submit" className="min-h-[44px] flex-1 rounded-xl bg-accent text-[16px] font-bold text-paper">Bring her home</button>
+        <button type="submit" className="min-h-[44px] flex-1 rounded-xl bg-accent text-[16px] font-bold text-paper">{he(look.sex, "Bring her home")}</button>
       </div>
     </form>
   );

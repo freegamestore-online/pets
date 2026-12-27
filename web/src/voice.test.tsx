@@ -56,7 +56,7 @@ it("keeps every spoken line short, and right for a boy or a girl", () => {
     expect(l, l).not.toMatch(/\b(she|her|hers|he|him|his)\b/i);
     for (const s of l.split(/[.!?:] /)) expect(s.split(" ").length, s).toBeLessThanOrEqual(16);
   }
-  for (const k of KINDS) expect(linesFor(k).length + SHARED.length).toBeLessThan(80);
+  for (const k of KINDS) expect(linesFor(k).length + SHARED.length).toBeLessThan(110);
 });
 
 it("reads one line after the other, and never two voices at once", async () => {

@@ -8,7 +8,9 @@ import * as S from "../game/sim";
 import { illness, itemsFor, SPECIES } from "../game/species";
 import { quickTips } from "../game/guides";
 import type { Stage } from "../game/stage";
+import { he } from "../game/words";
 import { Bar, Btn, Icon, Pic, Sheet } from "./bits";
+import { Operation } from "./family";
 import { Listen, lit, useTalk } from "./listen";
 
 interface Props {
@@ -16,6 +18,8 @@ interface Props {
   pet: S.Pet;
   onClose: () => void;
   startOver: () => void;
+  homes: () => void;
+  add: () => void;
 }
 
 const TILE = "flex min-h-[66px] flex-col items-center justify-center gap-0.5 rounded-xl border border-line bg-panel px-1 py-1.5 text-center text-[13px] font-semibold leading-tight active:scale-[.97] transition-transform";
@@ -23,9 +27,10 @@ const NOTE = "pt-2 text-[14px] leading-tight text-muted";
 
 export function FoodSheet({ stage, pet, onClose }: Props) {
   const sp = SPECIES[pet.kind];
+  const h = (t: string) => he(pet.sex, t);
   const treat = sp.foods.find((f) => f.id === sp.treat)!.name.toLowerCase();
   return (
-    <Sheet title="What will she eat?" onClose={onClose}>
+    <Sheet title={h("What will she eat?")} onClose={onClose}>
       <div className="grid grid-cols-4 gap-2">
         {sp.foods.map((f) => (
           <button key={f.id} type="button" className={TILE} onClick={() => { stage.feed(f); onClose(); }}>
@@ -34,7 +39,7 @@ export function FoodSheet({ stage, pet, onClose }: Props) {
           </button>
         ))}
       </div>
-      <p className={NOTE}>{pet.food > 92 ? `She's full, but there's always room for ${treat}.` : `Give her different foods. Some foods here are bad for ${sp.many}.`}</p>
+      <p className={NOTE}>{h(pet.food > 92 ? `She's full, but there's always room for ${treat}.` : `Give her different foods. Some foods here are bad for ${sp.many}.`)}</p>
     </Sheet>
   );
 }
@@ -53,15 +58,16 @@ export const OUT: Partial<Record<S.Pet["kind"], [string, string]>> = {
 };
 
 export function PlaySheet({ stage, pet, onClose }: Props) {
+  const h = (t: string) => he(pet.sex, t);
   const sp = SPECIES[pet.kind];
   return (
-    <Sheet title="Play with her" onClose={onClose}>
+    <Sheet title={h("Play with her")} onClose={onClose}>
       <div className="grid grid-cols-3 gap-2">
         {sp.games.map((x) => (
           <button key={x.id} type="button" className={`${TILE} min-h-[104px]`} onClick={() => { onClose(); stage.start(x.id); }}>
             <Pic id={x.pic} size={44} />
             <span className="text-[15px] font-bold">{x.name}</span>
-            <span className="text-[12px] font-medium text-muted">{x.text}</span>
+            <span className="text-[12px] font-medium text-muted">{h(x.text)}</span>
           </button>
         ))}
       </div>
@@ -69,18 +75,19 @@ export function PlaySheet({ stage, pet, onClose }: Props) {
         <button type="button" className={`${TILE} mt-2 min-h-[58px] w-full !flex-row gap-3`} onClick={() => { onClose(); stage.start("out"); }}>
           <Icon name="home" size={30} />
           <span className="text-left">
-            <span className="block text-[16px] font-bold">{OUT[pet.kind]![0]}</span>
-            <span className="block text-[13px] font-medium text-muted">{OUT[pet.kind]![1]}</span>
+            <span className="block text-[16px] font-bold">{h(OUT[pet.kind]![0])}</span>
+            <span className="block text-[13px] font-medium text-muted">{h(OUT[pet.kind]![1])}</span>
           </span>
         </button>
       ) : null}
-      <p className={NOTE}>{sp.stroke}</p>
+      <p className={NOTE}>{h(sp.stroke)}</p>
     </Sheet>
   );
 }
 
 export function TrainSheet({ stage, pet, onClose }: Props) {
   const { tricks } = SPECIES[pet.kind];
+  const h = (t: string) => he(pet.sex, t);
   const [id, setId] = useState(tricks[0]!.id);
   const [word, setWord] = useState(pet.word);
   const level = S.bondLevel(pet);
@@ -88,7 +95,7 @@ export function TrainSheet({ stage, pet, onClose }: Props) {
   const skill = pet.tricks[id] ?? 0;
   const locked = level < trick.bond;
   return (
-    <Sheet title="Train her" onClose={onClose} extra={<span className="text-[14px] font-semibold text-muted">Trust {level}</span>}>
+    <Sheet title={h("Train her")} onClose={onClose} extra={<span className="text-[14px] font-semibold text-muted">Trust {level}</span>}>
       <Who stage={stage} pet={pet} className="mb-2" />
       <div className="grid grid-cols-3 gap-2">
         {tricks.map((t) => {
@@ -105,16 +112,16 @@ export function TrainSheet({ stage, pet, onClose }: Props) {
       </div>
       {id === "talk" && !locked && (
         <label className="mt-2 flex items-center gap-2 text-[14px] font-semibold">
-          Her word
+          {h("Her word")}
           <input value={word} maxLength={16} onChange={(e) => setWord(e.target.value)} onBlur={() => stage.setWord(word)} className="h-[44px] min-w-0 flex-1 select-text rounded-xl border border-line bg-panel px-3 text-[16px]" />
         </label>
       )}
       <p className="min-h-[21px] py-2 text-[14px] leading-tight text-muted">
-        {locked ? `Look after her until her trust is ${trick.bond}.` : skill === 0 ? "Teach her first. Then you can ask for it." : skill >= 5 ? "She knows this one by heart." : "The more she practises, the more often she'll do it."}
+        {h(locked ? `Look after her until her trust is ${trick.bond}.` : skill === 0 ? "Teach her first. Then you can ask for it." : skill >= 5 ? "She knows this one by heart." : "The more she practises, the more often she'll do it.")}
       </p>
       <div className="grid grid-cols-2 gap-2">
         <Btn look="main" disabled={locked} onClick={() => { stage.setWord(word); onClose(); stage.teach(id); }}>Teach</Btn>
-        <Btn disabled={locked || skill === 0} onClick={() => { stage.setWord(word); onClose(); stage.perform(id); }}>Ask her</Btn>
+        <Btn disabled={locked || skill === 0} onClick={() => { stage.setWord(word); onClose(); stage.perform(id); }}>{h("Ask her")}</Btn>
       </div>
     </Sheet>
   );
@@ -125,6 +132,7 @@ type Tab = "health" | "tips" | "album" | "more";
 export function CheckSheet({ stage, pet, onClose }: Props) {
   const [tab, setTab] = useState<Tab>("health");
   const [name, setName] = useState(pet.name);
+  const h = (t: string) => he(pet.sex, t);
   const sp = SPECIES[pet.kind];
   const ill = pet.ill;
   const low = S.NEEDS.filter((n) => pet[n] < 30);
@@ -150,13 +158,14 @@ export function CheckSheet({ stage, pet, onClose }: Props) {
               Trust {S.bondLevel(pet)} <Bar value={S.bondPart(pet)} label="Trust" />
             </div>
             <p className="min-h-[52px] leading-tight">
-              {ill && what ? <><b>She has {what.name}.</b> {what.why} {ill.wait > 0 ? "The medicine is working. She can have the next dose soon." : ill.doses ? "She's ready for her last dose." : "She needs two doses."}</>
-                : low.length ? `She isn't ill, but she needs ${low.map((n) => words[n]).join(" and ")}.` : pet.health < 90 ? "She's getting stronger." : "She's bright and healthy."}
+              {ill && what ? <><b>{h("She")} has {what.name}.</b> {h(what.why)} {h(ill.wait > 0 ? "The medicine is working. She can have the next dose soon." : ill.doses ? "She's ready for her last dose." : "She needs two doses.")}</>
+                : h(low.length ? `She isn't ill, but she needs ${low.map((n) => words[n]).join(" and ")}.` : pet.health < 90 ? "She's getting stronger." : "She's bright and healthy.")}
             </p>
             <div className="flex gap-1.5">
               <Btn look={ill ? "main" : undefined} className="flex-1" disabled={!ill || ill.wait > 0} onClick={() => { stage.medicine(); onClose(); }}>{ill && ill.wait > 0 ? "Next dose soon" : "Give medicine"}</Btn>
-              {job && <Btn look={due ? "main" : undefined} className="flex-1" disabled={!due} onClick={() => { stage.job(); onClose(); }}>{due ? job.button : "Done for today"}</Btn>}
+              {job && <Btn look={due ? "main" : undefined} className="flex-1" disabled={!due} onClick={() => { stage.job(); onClose(); }}>{due ? h(job.button) : "Done for today"}</Btn>}
             </div>
+            <Operation stage={stage} pet={pet} onClose={onClose} />
             {job && <p className="text-[13px] leading-tight text-muted">{job.why}</p>}
             {(what || job) && <Listen lines={[...(what ? [what.why] : []), ...(job ? [job.why] : [])]} />}
           </div>
@@ -248,6 +257,7 @@ export function StartOver({ pet, startOver }: Pick<Props, "pet" | "startOver">) 
   const [asked, setAsked] = useState(0);
   const all = S.names(pet);
   const several = pet.mates.length > 0;
+  const their = several ? "their" : he(pet.sex, "her");
   if (!pet.adopted) return null;
   if (!asked)
     return (
@@ -265,7 +275,7 @@ export function StartOver({ pet, startOver }: Pick<Props, "pet" | "startOver">) 
       <p className="font-display text-[18px] font-bold leading-tight">{asked === 1 ? `Say goodbye to ${all}?` : "Are you really sure?"}</p>
       <p>
         {asked === 1
-          ? `${all}, ${several ? "their" : "her"} tricks, your ${pet.coins} coins, ${several ? "their" : "her"} toys and the album will all be gone from this icon. A real pet can't be started over, so ask a grown-up first.`
+          ? `${all}, ${their} tricks, your ${pet.coins} coins, ${their} toys and the album will all be gone from this icon. A real pet can't be started over, so ask a grown-up first.`
           : `This can't be undone. ${all} won't come back.`}
       </p>
       <Btn look="main" onClick={() => setAsked(0)}>{pet.alive || several ? `Keep ${several ? "them" : pet.name}` : "Go back"}</Btn>
@@ -277,7 +287,7 @@ export function StartOver({ pet, startOver }: Pick<Props, "pet" | "startOver">) 
 
 export function ShopSheet({ stage, pet, onClose }: Props) {
   return (
-    <Sheet title="Her shop" onClose={onClose} extra={<span className="text-[15px] font-bold">{pet.coins} coins</span>}>
+    <Sheet title={he(pet.sex, "Her shop")} onClose={onClose} extra={<span className="text-[15px] font-bold">{pet.coins} coins</span>}>
       <div className="grid grid-cols-4 gap-2">
         {itemsFor(pet.kind).map((it) => {
           const own = pet.owned.includes(it.id);
@@ -290,7 +300,7 @@ export function ShopSheet({ stage, pet, onClose }: Props) {
           );
         })}
       </div>
-      <p className={NOTE}>Toys keep her happy for longer. Care and play earn coins.</p>
+      <p className={NOTE}>{he(pet.sex, "Toys keep her happy for longer.")} Care and play earn coins.</p>
     </Sheet>
   );
 }

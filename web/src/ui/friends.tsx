@@ -10,9 +10,9 @@ import { Listen, lit, useTalk } from "./listen";
 const troubled = (m: S.Own) => m.ill !== null || m.health < 40;
 
 /** Everyone who lives here. A tap on a name makes that one the pet you're looking after. */
-export function Who({ stage, pet, add, className = "" }: { stage: Stage; pet: S.Pet; add?: () => void; className?: string }) {
+export function Who({ stage, pet, add, family, className = "" }: { stage: Stage; pet: S.Pet; add?: () => void; family?: () => void; className?: string }) {
   const all = S.everyone(pet);
-  if (all.length < 2 && !add) return null;
+  if (all.length < 2 && !add && !family) return null;
   return (
     <div className={`flex min-w-0 gap-1 ${className}`} role="group" aria-label="Your pets">
       {all.length > 1 && all.map((m) => (
@@ -21,11 +21,15 @@ export function Who({ stage, pet, add, className = "" }: { stage: Stage; pet: S.
           <span className="truncate">{m.name}</span>
         </button>
       ))}
-      {add && all.length < S.MOST && (
+      {add && family && (all.length > 1 || pet.litter || pet.due !== undefined) ? (
+        <button type="button" onClick={family} aria-label="Living together" className={`flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl border bg-paper ${pet.split ? "border-accent text-accent" : "border-line"}`}>
+          <Icon name="family" size={22} />
+        </button>
+      ) : add && all.length < S.MOST ? (
         <button type="button" onClick={add} aria-label={`Add another ${SPECIES[pet.kind].one}`} className="flex h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-xl border border-line bg-paper px-2 text-[13px] font-bold">
           <Icon name="plus" size={18} />{all.length < 2 && "Add a friend"}
         </button>
-      )}
+      ) : null}
     </div>
   );
 }

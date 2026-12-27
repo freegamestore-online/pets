@@ -282,11 +282,12 @@ export class Puppet {
     this.time();
     this.box = [win[0] * k + q.x, -win[3] * k + q.y, (win[1] - win[0]) * k, (win[3] - win[2]) * k];
     this.at = [q.x, q.y];
-    if (this.shown < 1) g.globalAlpha *= this.shown;
+    const clear = g.globalAlpha;
+    g.globalAlpha = clear * this.shown;
     g.imageSmoothingQuality = "high";
     // The canvas only ever grows; she is in its bottom left corner.
     g.drawImage(s.canvas, 0, s.canvas.height - h, w, h, ...this.box);
-    if (this.shown < 1) g.globalAlpha /= Math.max(0.01, this.shown);
+    g.globalAlpha = clear;
     this.shown = Math.min(1, this.shown + 0.12);
     return true;
   }

@@ -1,3 +1,4 @@
+import { he } from "../game/words";
 import { SPECIES } from "../game/species";
 import type { Snap, Stage } from "../game/stage";
 import type { Mood, Tool } from "../game/outing";
@@ -78,7 +79,7 @@ export function OutTask({ stage, s }: { stage: Stage; s: Snap }) {
         </div>
       ) : (
         <div className="flex gap-2 landscape:flex-col">
-          {(o.phase === "safe" || o.phase === "open") && <Btn look={o.phase === "open" ? "main" : "plain"} className="flex-1" onClick={() => stage.letOut()}>{kind === "dog" || kind === "cat" ? "Let's play" : kind === "tortoise" || kind === "pony" ? "Open the door" : "Let her out"}</Btn>}
+          {(o.phase === "safe" || o.phase === "open") && <Btn look={o.phase === "open" ? "main" : "plain"} className="flex-1" onClick={() => stage.letOut()}>{kind === "dog" || kind === "cat" ? "Let's play" : kind === "tortoise" || kind === "pony" ? "Open the door" : he(s.pet.sex, "Let her out")}</Btn>}
           {o.phase === "home" && <Btn className="flex-1" onClick={() => stage.outTool("hand")}>Stay out a bit longer</Btn>}
           {o.phase !== "home" && <Btn look={o.phase === "over" ? "main" : "plain"} className="flex-1" onClick={() => stage.home()}>{o.phase === "over" ? "Done" : "Stop"}</Btn>}
         </div>
