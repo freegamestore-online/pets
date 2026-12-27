@@ -11,21 +11,22 @@ import { keepVoice, voice } from "./game/voice";
 import { Adopt } from "./ui/adopt";
 import { Bar, Btn, Icon, type IconName } from "./ui/bits";
 import { GuideSheet } from "./ui/guide";
+import { FriendSheet, Newcomer, Who } from "./ui/friends";
 import { Listen, SoundOn } from "./ui/listen";
 import { CheckSheet, FoodSheet, More, MoreSheet, PlaySheet, ShopSheet, StartOver, TrainSheet } from "./ui/sheets";
 
 /** Short words over the scene that are read aloud too, such as what a danger was. */
 const SPOKEN = new Set(allLines());
 
-type Open = "food" | "play" | "train" | "check" | "shop" | "more" | null;
-const SHEETS = { food: FoodSheet, play: PlaySheet, train: TrainSheet, check: CheckSheet, shop: ShopSheet, more: MoreSheet };
+type Open = "food" | "play" | "train" | "check" | "shop" | "more" | "friend" | null;
+const SHEETS = { food: FoodSheet, play: PlaySheet, train: TrainSheet, check: CheckSheet, shop: ShopSheet, more: MoreSheet, friend: FriendSheet };
 
 const Rules = ({ pet, startOver }: { pet: S.Pet; startOver: () => void }) => (
   <div className="grid gap-3 text-[16px] leading-snug">
     <Listen lines={ruleLines()} />
     {RULES.map(([head, text]) => <p key={head}><b>{head}:</b> {text}</p>)}
     <p className="font-bold">More pets</p>
-    <More name={pet.adopted ? pet.name : ""} />
+    <More name={pet.adopted ? S.names(pet) : ""} />
     {pet.adopted && <p className="font-bold">Start over</p>}
     <StartOver pet={pet} startOver={startOver} />
     <p className="text-[13px] text-muted">{VOICE}</p>
@@ -42,7 +43,8 @@ export default function App({ pick = null, moved = false }: { pick?: Kind | null
     return st;
   });
   const s = useSyncExternalStore(stage.subscribe, stage.read);
-  const { kind, adopted, name, coins, age } = s.pet;
+  const { kind, adopted, coins, age } = s.pet;
+  const name = S.names(s.pet);
   const [begun, setBegun] = useState(0);
   /** Back to choosing. Only this copy's save is replaced; every other icon has a save of its own. */
   const startOver = () => {
@@ -118,7 +120,8 @@ function Kitchen({ stage, s, startOver }: { stage: Stage; s: Snap; startOver: ()
     };
   }, [stage]);
 
-  const free = p.adopted && p.alive && s.mode === "home";
+  const fresh = S.newcomer(p);
+  const free = p.adopted && p.alive && s.mode === "home" && !fresh;
   const Panel = open && (free || open === "more") ? SHEETS[open] : null;
   const guide = (topic: Topic) => {
     stage.hideTip();
@@ -131,7 +134,8 @@ function Kitchen({ stage, s, startOver }: { stage: Stage; s: Snap; startOver: ()
   return (
     <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-paper text-ink landscape:flex-row">
       <div className="relative min-h-0 min-w-0 flex-1">
-        <canvas ref={canvas} className="absolute inset-0 h-full w-full touch-none" role="img" aria-label={p.adopted ? `${p.name}, your ${sp.one}, ${where}` : `A ${sp.one} ${where}`} />
+        <canvas ref={canvas} className="absolute inset-0 h-full w-full touch-none" role="img" aria-label={p.adopted ? p.mates.length ? `${S.names(p)}, your ${sp.label.toLowerCase()} friends, together ${where.replace("her", "their")}` : `${p.name}, your ${sp.one}, ${where}` : `A ${sp.one} ${where}`} />
+        {free && !open && !page && <Who stage={stage} pet={p} add={() => setOpen("friend")} className="absolute left-2 right-[66px] top-[64px]" />}
         <div className="pointer-events-none absolute left-2 right-[66px] top-2 flex justify-center" aria-live="polite">
           {s.hazard ? (
             <Btn look="main" className="pointer-events-auto !bg-danger shadow-lg" onClick={() => stage.fixHazard()}>
@@ -154,11 +158,11 @@ function Kitchen({ stage, s, startOver }: { stage: Stage; s: Snap; startOver: ()
         )}
         {!open && !page && !s.hazard && s.mode === "home" && <SoundOn className="absolute right-2 top-[60px]" />}
       </div>
-      <div className={`flex shrink-0 flex-col justify-center border-t border-line bg-paper p-2 ${p.adopted ? "h-[156px]" : "h-[216px]"} landscape:h-auto landscape:w-[236px] landscape:border-l landscape:border-t-0`}>
-        {!p.adopted ? <Adopt key={p.past.length} stage={stage} pet={p} more={() => setOpen("more")} /> : !p.alive ? <Farewell stage={stage} pet={p} more={() => setOpen("more")} /> : s.mode === "home" ? <Care stage={stage} pet={p} open={setOpen} /> : s.out ? <OutTask stage={stage} s={s} /> : <Task stage={stage} s={s} />}
+      <div className={`flex shrink-0 flex-col justify-center border-t border-line bg-paper p-2 ${p.adopted && !fresh ? "h-[156px]" : "h-[216px]"} landscape:h-auto landscape:w-[236px] landscape:border-l landscape:border-t-0`}>
+        {!p.adopted ? <Adopt key={p.past.length} stage={stage} pet={p} more={() => setOpen("more")} /> : fresh ? <Newcomer key={fresh.id} stage={stage} pet={p} it={fresh} /> : !p.alive ? <Farewell stage={stage} pet={p} more={() => setOpen("more")} /> : s.mode === "home" ? <Care stage={stage} pet={p} open={setOpen} /> : s.out ? <OutTask stage={stage} s={s} /> : <Task stage={stage} s={s} />}
       </div>
       {page && <GuideSheet kind={p.kind} breed={p.breed} start={page} onClose={() => setPage(null)} />}
-      {Panel && <Panel stage={stage} pet={p} onClose={() => setOpen(null)} startOver={startOver} />}
+      {Panel && <Panel key={p.id} stage={stage} pet={p} onClose={() => setOpen(null)} startOver={startOver} />}
     </div>
   );
 }
@@ -190,13 +194,20 @@ function Care({ stage, pet, open }: { stage: Stage; pet: S.Pet; open: (o: Open) 
 
 function Farewell({ stage, pet, more }: { stage: Stage; pet: S.Pet; more: () => void }) {
   const days = Math.max(1, Math.floor(pet.age) + 1);
+  const left = pet.mates.map((m) => m.name).join(" and ");
   return (
     <div className="mx-auto grid w-full max-w-[420px] gap-1.5 text-center">
       <h2 className="font-display text-[20px] font-bold leading-tight">{pet.name} has died</h2>
       <p className="text-[14px] leading-tight">{pet.cause} She had {days} {days === 1 ? "day" : "days"} with you, and you'll find her in the album.</p>
       <div className="flex gap-2 landscape:flex-col">
-        <Btn look="main" className="flex-1" onClick={() => stage.another()}>Welcome a new {SPECIES[pet.kind].one}</Btn>
-        <Btn onClick={more}>Other pets</Btn>
+        {pet.mates.length ? (
+          <Btn look="main" className="flex-1" onClick={() => stage.goOn()}>Look after {left}</Btn>
+        ) : (
+          <>
+            <Btn look="main" className="flex-1" onClick={() => stage.another()}>Welcome a new {SPECIES[pet.kind].one}</Btn>
+            <Btn onClick={more}>Other pets</Btn>
+          </>
+        )}
       </div>
     </div>
   );

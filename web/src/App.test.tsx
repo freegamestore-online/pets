@@ -320,3 +320,91 @@ it("gives breeds that need more a need that drops faster", () => {
   };
   expect(day("persian")).toBeLessThan(day(""));
 });
+
+const befriend = async (name: string) => {
+  await press("Add another");
+  await press("Meet a new");
+  await run(0.5);
+  const input = box.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, name);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press("Bring her home");
+  await run(1);
+};
+
+it.each(KINDS)("lets three of a %s live together, eat together and be chosen one by one", async (kind) => {
+  const sp = SPECIES[kind];
+  await show();
+  await adopt(sp.label);
+  const { breed } = pet();
+  await befriend("Bea");
+  await befriend("Cam");
+  expect(pet().mates).toHaveLength(2);
+  expect(pet().breed).toBe(breed);
+  expect(() => button("Add another")).toThrow();
+  const { food } = pet();
+  await press("Food");
+  await press(sp.foods[0]!.name);
+  await run(8);
+  await press("Cam");
+  await run(12);
+  expect(pet().food).toBeGreaterThan(food - 5);
+  await press("Check-up");
+  expect(button("Cam").getAttribute("aria-pressed")).toBe("true");
+  await press("Bea");
+  expect(button("Bea").getAttribute("aria-pressed")).toBe("true");
+  await press("Close");
+  for (const g of sp.games) {
+    await press("Play");
+    await press(g.name);
+    await run(4);
+    const stop = () => [...box.querySelectorAll("button")].find((b) => /^(Stop|Done)$/.test(b.textContent!));
+    for (let i = 0; i < 20 && !stop() && !box.textContent!.includes("Check-up"); i++) {
+      const cup = [...box.querySelectorAll("button")].find((b) => b.textContent === "Left");
+      if (cup) await press("Left");
+      await run(1);
+    }
+    // The cups put themselves away after the last round.
+    if (stop()) await act(async () => stop()!.click());
+    await run(1);
+  }
+  await press("Light off");
+  await run(3);
+  await close();
+  await show();
+  expect([...box.querySelectorAll('[aria-label="Your pets"] button')].map((b) => b.textContent)).toEqual([sp.name, "Bea", "Cam"]);
+});
+
+it("sends a newcomer back without a trace, and never saves one", async () => {
+  await show();
+  await adopt("Cat");
+  await press("Add another");
+  await press("Meet a new");
+  await run(12);
+  expect(pet().mates).toHaveLength(0);
+  await press("Not now");
+  await run(1);
+  expect(pet().mates).toHaveLength(0);
+  expect(box.textContent).toContain("Add a friend");
+});
+
+it("goes back to the friends who are left after a loss", async () => {
+  await show();
+  await adopt("Dog");
+  await befriend("Bea");
+  await close();
+  const p = pet();
+  Object.assign(p, { health: 1, food: 0, water: 0, seen: Date.now() });
+  p.mates[0]!.health = 100;
+  localStorage.setItem("pets-tab", JSON.stringify(p));
+  await show();
+  await run(40);
+  expect(box.textContent).toContain(`${p.name} has died`);
+  const left = p.mates[0]!.name;
+  await press(`Look after ${left}`);
+  await run(1);
+  expect(pet()).toMatchObject({ name: left, alive: true, mates: [] });
+  expect(pet().past).toHaveLength(1);
+});

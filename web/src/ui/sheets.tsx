@@ -3,6 +3,7 @@ import { Options } from "./adopt";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { atHome, movesOut } from "../game/copy";
 import { offlineReady, onOffline } from "../game/offline";
+import { Who } from "./friends";
 import * as S from "../game/sim";
 import { illness, itemsFor, SPECIES } from "../game/species";
 import { quickTips } from "../game/guides";
@@ -88,6 +89,7 @@ export function TrainSheet({ stage, pet, onClose }: Props) {
   const locked = level < trick.bond;
   return (
     <Sheet title="Train her" onClose={onClose} extra={<span className="text-[14px] font-semibold text-muted">Trust {level}</span>}>
+      <Who stage={stage} pet={pet} className="mb-2" />
       <div className="grid grid-cols-3 gap-2">
         {tricks.map((t) => {
           const n = pet.tricks[t.id] ?? 0;
@@ -134,6 +136,7 @@ export function CheckSheet({ stage, pet, onClose }: Props) {
   const { line: heard } = useTalk();
   return (
     <Sheet title="Check-up" onClose={onClose}>
+      <Who stage={stage} pet={pet} className="mb-1.5" />
       <div className="mb-1.5 grid grid-cols-4 gap-1 rounded-xl bg-panel p-0.5">
         {([["health", "Health"], ["tips", "Tips"], ["album", "Album"], ["more", "New pet"]] as const).map(([k, l]) => (
           <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)} className={`min-h-[44px] rounded-lg text-[14px] font-bold ${tab === k ? "bg-paper text-ink" : "text-muted"}`}>{l}</button>
@@ -187,7 +190,7 @@ export function CheckSheet({ stage, pet, onClose }: Props) {
             )}
           </div>
         )}
-        {tab === "more" && <More name={pet.name} brief />}
+        {tab === "more" && <More name={S.names(pet)} brief />}
       </div>
     </Sheet>
   );
@@ -200,13 +203,13 @@ export function More({ name, brief = false }: { name: string; brief?: boolean })
   const site = <a className="font-bold text-accent underline" href="/" target="_blank" rel="noreferrer">pets.freegamestore.online</a>;
   return (
     <div className="grid gap-2 text-[14px] leading-snug">
-      <p>{name ? `${name} is this app's only pet.` : "Each app holds one pet."} For another one, add Pets to your home screen again. Every icon has its own pet.</p>
+      <p>One icon is home to one kind of pet: up to three of the same breed. For a different animal or breed, add Pets to your home screen again. Every icon has its own pets.</p>
       {movesOut() ? (
         <Steps>
           {atHome() ? <li>Open {site} in your browser.</li> : null}
           {atHome() || !name ? <li>Choose your new pet there.</li> : null}
           <li>In the browser menu, tap <b>Add to Home screen</b> or <b>Install</b>.</li>
-          {!atHome() && name ? <li>{name} moves to her own icon, and this page is free for a new pet.</li> : null}
+          {!atHome() && name ? <li>This page is free for a new pet then. {name} will be on the new icon.</li> : null}
         </Steps>
       ) : (
         <Steps>
@@ -233,7 +236,7 @@ export function MoreSheet({ pet, onClose, startOver }: Props) {
   return (
     <Sheet title="More pets" onClose={onClose}>
       <div className="grid min-h-0 gap-3 overflow-y-auto">
-        <More name={pet.adopted ? pet.name : ""} />
+        <More name={pet.adopted ? S.names(pet) : ""} />
         <StartOver pet={pet} startOver={startOver} />
       </div>
     </Sheet>
@@ -243,6 +246,8 @@ export function MoreSheet({ pet, onClose, startOver }: Props) {
 /** Back to choosing an animal, for this icon only. It asks twice, and the safe answer always comes first. */
 export function StartOver({ pet, startOver }: Pick<Props, "pet" | "startOver">) {
   const [asked, setAsked] = useState(0);
+  const all = S.names(pet);
+  const several = pet.mates.length > 0;
   if (!pet.adopted) return null;
   if (!asked)
     return (
@@ -257,14 +262,14 @@ export function StartOver({ pet, startOver }: Pick<Props, "pet" | "startOver">) 
   };
   return (
     <div ref={(el) => el?.scrollIntoView?.({ block: "nearest" })} role="group" aria-label="Start over" className="grid gap-2 rounded-2xl border-2 border-danger p-3 text-[15px] leading-snug" aria-live="polite">
-      <p className="font-display text-[18px] font-bold leading-tight">{asked === 1 ? `Say goodbye to ${pet.name}?` : "Are you really sure?"}</p>
+      <p className="font-display text-[18px] font-bold leading-tight">{asked === 1 ? `Say goodbye to ${all}?` : "Are you really sure?"}</p>
       <p>
         {asked === 1
-          ? `${pet.name}, her tricks, your ${pet.coins} coins, her toys and the album will all be gone from this icon. A real pet can't be started over, so ask a grown-up first.`
-          : `This can't be undone. ${pet.name} won't come back.`}
+          ? `${all}, ${several ? "their" : "her"} tricks, your ${pet.coins} coins, ${several ? "their" : "her"} toys and the album will all be gone from this icon. A real pet can't be started over, so ask a grown-up first.`
+          : `This can't be undone. ${all} won't come back.`}
       </p>
-      <Btn look="main" onClick={() => setAsked(0)}>{pet.alive ? `Keep ${pet.name}` : "Go back"}</Btn>
-      <Btn className="!text-danger" onClick={yes}>{asked === 1 ? "Yes, start over" : `Yes, delete ${pet.name}`}</Btn>
+      <Btn look="main" onClick={() => setAsked(0)}>{pet.alive || several ? `Keep ${several ? "them" : pet.name}` : "Go back"}</Btn>
+      <Btn className="!text-danger" onClick={yes}>{asked === 1 ? "Yes, start over" : `Yes, delete ${several ? "them all" : pet.name}`}</Btn>
       <p className="text-[13px] text-muted">Pets on your other home screen icons stay as they are.</p>
     </div>
   );
