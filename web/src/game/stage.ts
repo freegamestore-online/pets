@@ -1,0 +1,1616 @@
+/** Runs the kitchen: time, her behaviour, touch, the little games and the drawing. */
+import { type BirdArt, type Ctx, drawBird, type Pose, POSE, paintBird } from "./art";
+import { Audio } from "./audio";
+import { type BeastArt, drawBeast, paintBeast } from "./beast";
+import { type FishArt, drawFish, paintFish } from "./fish";
+import { Flight } from "./flight";
+import * as H from "./homes";
+import * as K from "./kitchen";
+import { type Extra, fillers, moveBeast, moveFish, QUICK } from "./moves";
+import { type Env, Fetch, type Play, Pop, Rings, Runner, Wand, Wheel } from "./plays";
+import * as S from "./sim";
+import { type Danger, type Food, type GameId, type Item, type Kind, SPECIES, type Trick } from "./species";
+import { drawThing } from "./things";
+
+export type Mode = "home" | "water" | "clean" | "ball" | "cups" | "play" | "lesson";
+type Hazard = Danger & { t: number };
+interface Bit {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  t: number;
+  life: number;
+  kind: "heart" | "note" | "husk" | "drop" | "z" | "star";
+}
+
+export interface Snap {
+  pet: S.Pet;
+  mode: Mode;
+  plea: string;
+  toast: string;
+  hazard: string | null; // what the button that fixes it says
+  lesson: { trick: Trick; left: number; hits: number; done: boolean; gained: boolean } | null;
+  cups: { round: number; state: "watch" | "pick" | "over"; won: number } | null;
+  score: number;
+  game: { id: GameId; got: number; over: boolean; best: number; record: boolean; left: number } | null;
+  spilt: boolean;
+}
+
+const HAZARD_TIME = 26;
+const ease = (t: number) => t * t * (3 - 2 * t);
+/** On her feet, so not swimming or flying. */
+const walks = (k: Kind) => k !== "fish" && k !== "budgie";
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+export class Stage {
+  pet = S.load();
+  audio = new Audio();
+  mode: Mode = "home";
+  private subs = new Set<() => void>();
+  private snap: Snap;
+  private canvas: HTMLCanvasElement | null = null;
+  private g: Ctx | null = null;
+  private room: HTMLCanvasElement | null = null;
+  private roomKey = "";
+  private art: BirdArt | BeastArt | FishArt | null = null;
+  private artKey = "";
+  private w = 0;
+  private h = 0;
+  private s = 1;
+  private view: K.View = { w: 360, top: -225, bottom: 170, counter: 60 };
+  private cam = { x: 0, y: 0, z: 1 };
+  private raf = 0;
+  private last = 0;
+  t = 0;
+  private emitIn = 0;
+  private saveIn = 5;
+
+  private pose: Pose = { ...POSE };
+  private at = { x: 0, y: 0 };
+  private dir = 1;
+  private hop: { x0: number; y0: number; x1: number; y1: number; t: number; len: number; fly: boolean; then?: () => void } | null = null;
+  private act: { name: string; t: number; len: number } = { name: "none", t: 0, len: 0 };
+  private idleIn = 2;
+  private blink = 0;
+  private bits: Bit[] = [];
+  private bubble = { text: "", t: 0 };
+  private bell = 0;
+  private night = 0;
+  private foodTint = "#d9b45f";
+  private tilt = 0;
+  private pet_ = 0; // how much she's being stroked right now
+
+  private toast = "";
+  private toastFor = 0;
+  private hazard: Hazard | null = null;
+  private hazardIn = 100;
+  private open = 0;
+
+  private down: { x: number; y: number; id: number; t: number; moved: number } | null = null;
+  private pour = { old: 0, level: 0, on: false, done: false };
+  private messes: K.Mess[] = [];
+  private cloth = { x: 0, y: 0, on: false };
+  private ball = { x: 40, vx: 0, r: 0, hits: 0 };
+  private lesson: { trick: Trick; shown: number; hits: number; judged: boolean; done: boolean; gained: boolean; gap: number } | null = null;
+  private cups: { x: number[]; treat: number; round: number; state: "show" | "mix" | "pick" | "reveal" | "over"; t: number; swaps: number; a: number; b: number; won: number; chosen: number } | null = null;
+  private game: { id: GameId; run: Play; over: boolean; record: boolean } | null = null;
+  private extra: Extra = { zoom: 1, prop: "" };
+  private zoom = 1;
+  private lid = 0;
+  private crumbs = 0;
+  private wheel = 0;
+
+  constructor() {
+    this.audio.kind = this.pet.kind;
+    this.foodTint = SPECIES[this.pet.kind].foods[0]!.tint;
+    this.at.y = this.rest_();
+    this.catchUp();
+    this.snap = this.make();
+  }
+
+  private get den() {
+    return H.DENS[this.pet.kind];
+  }
+  private get sp() {
+    return SPECIES[this.pet.kind];
+  }
+  private rest_() {
+    return this.pet.kind === "fish" && this.pet.asleep ? 54 : 0;
+  }
+
+  /* ---------- talking to React ---------- */
+
+  subscribe = (f: () => void) => {
+    this.subs.add(f);
+    return () => {
+      this.subs.delete(f);
+    };
+  };
+  read = () => this.snap;
+
+  private make(): Snap {
+    const l = this.lesson;
+    const c = this.cups;
+    return {
+      pet: { ...this.pet },
+      mode: this.mode,
+      plea: S.plea(this.pet),
+      toast: this.toast,
+      hazard: this.hazard?.call ?? null,
+      lesson: l ? { trick: l.trick, left: 5 - l.shown, hits: l.hits, done: l.done, gained: l.gained } : null,
+      cups: c ? { round: c.round, won: c.won, state: c.state === "pick" ? "pick" : c.state === "over" ? "over" : "watch" } : null,
+      score: this.ball.hits,
+      game: this.game ? { id: this.game.id, got: this.game.run.got, over: this.game.over, best: this.pet.best[this.game.id] ?? 0, record: this.game.record, left: Math.ceil(this.game.run.left ?? 0) } : null,
+      spilt: this.pour.level > 1,
+    };
+  }
+
+  emit() {
+    this.snap = this.make();
+    this.emitIn = 0.25;
+    for (const f of this.subs) f();
+  }
+
+  say(text: string, secs = 3.2) {
+    this.toast = text;
+    this.toastFor = secs;
+    this.emit();
+  }
+
+  /* ---------- life outside the page ---------- */
+
+  /** The pet was changed in another window: take over what it saved. */
+  reload() {
+    this.pet = S.load();
+    this.audio.kind = this.pet.kind;
+    this.foodTint = this.sp.foods[0]!.tint;
+    this.artKey = "";
+    this.roomKey = "";
+    this.reset();
+    this.emit();
+  }
+
+  private catchUp() {
+    const p = this.pet;
+    const gone = (Date.now() - p.seen) / 1000;
+    if (!p.adopted || !p.alive || gone < 60) return;
+    S.live(p, gone / S.AWAY_DAY, true);
+    p.lights = true;
+    if (p.alive && gone > 1800) {
+      const hours = Math.round(gone / 3600);
+      this.toast = hours < 1 ? "You're back!" : hours < 48 ? `You were away for ${hours} hour${hours === 1 ? "" : "s"}.` : `You were away for ${Math.round(hours / 24)} days.`;
+      this.toastFor = 4;
+    }
+    S.save(p);
+  }
+
+  attach(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.g = canvas.getContext("2d");
+    const size = () => {
+      const r = canvas.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) return;
+      const d = Math.min(window.devicePixelRatio || 1, 2.5);
+      this.w = r.width;
+      this.h = r.height;
+      canvas.width = Math.round(r.width * d);
+      canvas.height = Math.round(r.height * d);
+      this.s = Math.min(r.width / 312, r.height / 395);
+      const extra = r.height / this.s - 395;
+      this.view = { w: r.width / this.s, top: -225 - extra * 0.62, bottom: 170 + extra * 0.38, counter: 60 };
+      this.roomKey = "";
+      this.artKey = "";
+    };
+    size();
+    const ro = new ResizeObserver(size);
+    ro.observe(canvas);
+    const press = (e: PointerEvent) => {
+      if (this.down) return;
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // The finger can already be gone.
+      }
+      this.audio.wake();
+      const p = this.point(e);
+      this.down = { ...p, id: e.pointerId, t: this.t, moved: 0 };
+      this.pressed(p.x, p.y);
+    };
+    const move = (e: PointerEvent) => {
+      if (!this.down || e.pointerId !== this.down.id) return;
+      const p = this.point(e);
+      const d = Math.hypot(p.x - this.down.x, p.y - this.down.y);
+      this.down.moved += d;
+      this.dragged(p.x, p.y, d);
+      this.down.x = p.x;
+      this.down.y = p.y;
+    };
+    const lift = (e: PointerEvent) => {
+      if (!this.down || e.pointerId !== this.down.id) return;
+      const d = this.down;
+      this.down = null;
+      this.lifted(d.x, d.y, d.moved);
+    };
+    const vis = () => {
+      if (document.hidden) S.save(this.pet);
+      else {
+        this.catchUp();
+        this.last = 0;
+        this.emit();
+      }
+    };
+    const bye = () => S.save(this.pet);
+    canvas.addEventListener("pointerdown", press);
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("pointerup", lift);
+    canvas.addEventListener("pointercancel", lift);
+    document.addEventListener("visibilitychange", vis);
+    window.addEventListener("pagehide", bye);
+    const loop = (now: number) => {
+      this.raf = requestAnimationFrame(loop);
+      const dt = this.last ? Math.min(0.06, (now - this.last) / 1000) : 0;
+      this.last = now;
+      this.step(dt);
+      this.draw();
+    };
+    this.raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(this.raf);
+      ro.disconnect();
+      canvas.removeEventListener("pointerdown", press);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("pointerup", lift);
+      canvas.removeEventListener("pointercancel", lift);
+      document.removeEventListener("visibilitychange", vis);
+      window.removeEventListener("pagehide", bye);
+      S.save(this.pet);
+    };
+  }
+
+  private point(e: PointerEvent) {
+    const r = this.canvas!.getBoundingClientRect();
+    // Games with a screen of their own work in plain pixels.
+    if (this.game?.run.draw) return { x: e.clientX - r.left, y: e.clientY - r.top };
+    const z = this.s * this.cam.z;
+    return {
+      x: (e.clientX - r.left - this.w / 2) / z + this.cam.x,
+      y: (e.clientY - r.top - this.h / 2) / z + this.cam.y,
+    };
+  }
+
+  /* ---------- what the buttons do ---------- */
+
+  /** Try an animal or a coat before the choice is made. */
+  dress(kind: Kind, colour: string) {
+    const p = this.pet;
+    if (p.adopted) return;
+    if (p.kind !== kind) {
+      // After a loss this copy stays with the same kind of animal.
+      if (p.past.length) return;
+      this.pet = S.fresh(undefined, kind);
+      this.audio.kind = kind;
+      this.foodTint = this.sp.foods[0]!.tint;
+      this.reset();
+      this.roomKey = "";
+      this.play("happy", 1.2);
+      this.audio.wake();
+      this.audio.chirp();
+    }
+    this.pet.colour = colour;
+    this.emit();
+  }
+
+  adopt(name: string) {
+    const p = this.pet;
+    if (p.adopted) return;
+    p.name = name.trim().slice(0, 12) || this.sp.name;
+    p.adopted = true;
+    p.seen = Date.now();
+    this.play("happy", 1.4);
+    this.audio.warble();
+    this.hearts(6);
+    S.save(p);
+    this.say(`Hello, ${p.name}!`);
+  }
+
+  /** After a loss: a new one of the same kind. */
+  another() {
+    if (this.pet.alive) return;
+    this.pet = S.fresh(this.pet);
+    this.reset();
+    S.save(this.pet);
+    this.emit();
+  }
+
+  private reset() {
+    this.mode = "home";
+    this.at = { x: 0, y: this.rest_() };
+    this.hop = null;
+    this.act = { name: "none", t: 0, len: 0 };
+    this.lesson = null;
+    this.cups = null;
+    this.game = null;
+    this.hazard = null;
+    this.hazardIn = 90;
+    this.bits = [];
+  }
+
+  /** Back home from any of the games. */
+  home() {
+    if (this.game?.run.scene) this.at.x = Math.max(-60, Math.min(60, this.at.x));
+    if (this.game && !this.game.over) this.finish();
+    if (this.mode === "ball" && this.ball.hits >= 3) this.pet.coins += Math.min(5, Math.floor(this.ball.hits / 3));
+    this.mode = "home";
+    this.lesson = null;
+    this.cups = null;
+    this.game = null;
+    this.act = { name: "none", t: 0, len: 0 };
+    if (this.at.y !== this.rest_()) this.go(0, this.rest_(), this.pet.kind === "budgie");
+    this.idleIn = 1.5;
+    S.save(this.pet);
+    this.emit();
+  }
+
+  private wont(effort: boolean) {
+    const no = S.refuses(this.pet, effort);
+    if (no) {
+      this.audio.bad();
+      this.say(no);
+    }
+    return no !== "";
+  }
+
+  feed(f: Food) {
+    const p = this.pet;
+    if (p.asleep) return this.say("Shh, she's asleep.");
+    const before = p.food;
+    const words = S.feed(p, f);
+    if (p.food !== before || f.bad) {
+      this.foodTint = f.tint;
+      const fish = p.kind === "fish";
+      if (fish) this.crumbs = 5;
+      this.go(this.den.eatX, fish ? H.surface(p) + 34 : 0, false, () => {
+        this.dir = -1;
+        this.play("eat", 3.2);
+      });
+      if (f.bad) this.audio.bad();
+      if (f.id === this.sp.treat) this.hearts(5);
+    }
+    this.say(words, f.bad ? 6 : 3.2);
+    S.save(p);
+  }
+
+  startWater() {
+    if (this.pet.asleep) return this.say("Shh, she's asleep.");
+    this.mode = "water";
+    this.pour = { old: 1, level: 0, on: false, done: false };
+    this.audio.splash();
+    this.emit();
+  }
+
+  startClean() {
+    const n = Math.min(12, Math.ceil((100 - this.pet.clean) / 8));
+    if (n < 2) return this.say(this.sp.clean.already);
+    this.mode = "clean";
+    this.messes = Array.from({ length: n }, (_, i) => H.messAt(this.pet.kind, i));
+    this.act = { name: "none", t: 0, len: 0 };
+    this.hop = null;
+    if (H.onHer(this.pet.kind)) {
+      this.at = { x: 0, y: 0 };
+      this.dir = 1;
+    }
+    this.emit();
+  }
+
+  start(id: GameId) {
+    if (id === "cups") return this.startCups();
+    if (id === "ball") return this.startBall();
+    if (this.wont(true)) return;
+    const { kind } = this.pet;
+    const env: Env = {
+      kind,
+      size: this.den.size,
+      toys: this.pet.owned,
+      rnd: Math.random,
+      sfx: (s) => this.audio[s](),
+      pet: (g, q, size) => {
+        g.save();
+        g.scale(size, size);
+        this.paintPet(g, q);
+        g.restore();
+      },
+    };
+    const run: Play = id === "flight" ? new Flight(env) : id === "fetch" ? new Fetch(env) : id === "run" ? new Runner(env) : id === "wand" ? new Wand(env, this.den.y) : id === "pop" ? new Pop(env) : id === "wheel" ? new Wheel(env) : new Rings(env);
+    this.hop = null;
+    this.act = { name: "none", t: 0, len: 0 };
+    this.at = { x: 0, y: 0 };
+    this.mode = "play";
+    this.game = { id, run, over: false, record: false };
+    this.audio.chirp();
+    this.emit();
+  }
+
+  /** The game is over, or she was called home early. */
+  private finish() {
+    const z = this.game!;
+    const p = this.pet;
+    z.over = true;
+    const n = z.run.got;
+    // Every game is worth about the same, however fast its points come.
+    const coins = Math.min(25, Math.round(n * (z.id === "wand" ? 1.5 : z.id === "wheel" || z.id === "rings" || z.id === "pop" ? 0.5 : 1)));
+    if (n > 0) S.amuse(p, 10 + Math.min(20, coins), coins);
+    p.rest = Math.max(0, p.rest - 6);
+    p.food = Math.max(0, p.food - 3);
+    z.record = n > (p.best[z.id] ?? 0);
+    if (z.record) p.best[z.id] = n;
+    S.save(p);
+  }
+
+  private startBall() {
+    if (this.wont(true)) return;
+    this.mode = "ball";
+    this.ball = { x: 60, vx: -60, r: 0, hits: 0 };
+    this.go(-40, K.FLOOR - 8, true);
+    this.emit();
+  }
+
+  private startCups() {
+    if (this.wont(false)) return;
+    this.mode = "cups";
+    this.go(0, 0, false);
+    this.cups = { x: [-88, 0, 88], treat: Math.floor(Math.random() * 3), round: 1, state: "show", t: 0, swaps: 0, a: 0, b: 1, won: 0, chosen: -1 };
+    this.emit();
+  }
+
+  teach(id: string) {
+    if (this.wont(true)) return;
+    const trick = this.sp.tricks.find((t) => t.id === id)!;
+    this.mode = "lesson";
+    this.lesson = { trick, shown: 0, hits: 0, judged: false, done: false, gained: false, gap: 0 };
+    this.go(this.pet.kind === "budgie" && id !== "bell" ? -14 : 0, 0, false, () => {
+      this.dir = 1;
+    });
+    this.act = { name: "look", t: 0, len: 1.4 };
+    this.emit();
+  }
+
+  /** The clicker: praise the exact moment she gets it right. */
+  click() {
+    const l = this.lesson;
+    if (!l || l.done || l.judged) return;
+    this.audio.click();
+    l.judged = true;
+    if (this.act.name === l.trick.id) {
+      l.hits += 1;
+      this.star();
+      this.hearts(2);
+      this.audio.chirp();
+    } else {
+      l.hits = Math.max(0, l.hits - 1);
+      this.audio.bad();
+      this.say("Too soon. That muddled her.", 1.4);
+    }
+    this.emit();
+  }
+
+  perform(id: string) {
+    if (this.wont(true)) return;
+    const p = this.pet;
+    if (!S.willDo(p, id)) {
+      this.play(Math.random() > 0.5 ? "groom" : "scratch", 1.8);
+      this.say("Not this time. More practice will help.");
+      return;
+    }
+    const long = this.sp.tricks.find((t) => t.id === id)!.secs;
+    this.go(p.kind === "budgie" && id !== "bell" ? -14 : 0, 0, false, () => {
+      if (id !== "turn") this.dir = 1;
+      this.play(id, long);
+      if (id === "talk") this.speak(p.word);
+      else if (id === "dance") this.audio.warble(16);
+    });
+    p.rest = Math.max(0, p.rest - 1.5);
+    S.amuse(p, 4);
+    p.coins += Math.random() < 0.5 ? 1 : 0;
+    this.star();
+  }
+
+  setWord(w: string) {
+    this.pet.word = w.replace(/\s+/g, " ").trim().slice(0, 16) || "hello";
+    S.save(this.pet);
+    this.emit();
+  }
+
+  rename(n: string) {
+    this.pet.name = n.trim().slice(0, 12) || this.pet.name;
+    S.save(this.pet);
+    this.emit();
+  }
+
+  lights() {
+    const p = this.pet;
+    if (!p.alive) return;
+    if (p.asleep && !p.lights) {
+      p.lights = true;
+      p.asleep = S.isNight(p) && p.rest < 40;
+      if (!p.asleep) this.audio.chirp();
+      return this.say(p.asleep ? "She's still very sleepy." : `${p.name} is awake.`);
+    }
+    if (!p.asleep && !S.isNight(p) && p.rest > 55) return this.say("She isn't sleepy yet.");
+    this.reset();
+    p.lights = false;
+    p.asleep = true;
+    S.love(p, 1);
+    this.audio.sad();
+    this.say(S.isNight(p) ? "Good night. The night passes quickly." : "A little nap.");
+  }
+
+  medicine() {
+    const p = this.pet;
+    const words = S.dose(p);
+    if (words.startsWith("Good") || words.endsWith("better!")) {
+      this.audio.good();
+      this.play("shake", 1);
+      if (!p.ill) this.hearts(8);
+    }
+    this.say(words, 4);
+    S.save(p);
+  }
+
+  buy(it: Item) {
+    const had = this.pet.owned.includes(it.id);
+    if (!S.buy(this.pet, it)) {
+      this.audio.bad();
+      return this.say(`You need ${it.cost - this.pet.coins} more coins.`);
+    }
+    if (!had) this.audio.good();
+    this.roomKey = "";
+    S.save(this.pet);
+    this.emit();
+  }
+
+  /** For the keyboard and for screen readers, which can't tap the pan or the window. */
+  fixHazard() {
+    const z = this.hazard;
+    if (!z) return;
+    this.hazard = null;
+    this.hazardIn = 130 + Math.random() * 90;
+    S.love(this.pet, 3);
+    this.pet.coins += 2;
+    this.audio.good();
+    this.say(z.fixed, 4);
+  }
+
+  /** The space bar stands in for a finger. */
+  space(on: boolean) {
+    this.audio.wake();
+    if (on) {
+      if (this.mode === "lesson") this.click();
+      else if (this.mode === "water" || this.mode === "play") this.pressed(this.w / 2, this.h / 2);
+    } else if (this.mode === "water" || this.mode === "play") this.lifted(0, 0, 0);
+  }
+
+  /* ---------- touch ---------- */
+
+  private onPet(x: number, y: number) {
+    const d = this.den;
+    const y0 = d.y + this.at.y;
+    if (this.pet.kind === "budgie") return Math.abs(x - this.at.x) < 52 && y > y0 - 178 && y < y0 + 14;
+    if (this.pet.kind === "fish") return Math.abs(x - this.at.x) < 62 && Math.abs(y - y0) < 44;
+    return Math.abs(x - this.at.x) < 78 && y > y0 - d.top - 12 && y < y0 + 12;
+  }
+
+  private pressed(x: number, y: number) {
+    const p = this.pet;
+    if (!p.adopted || !p.alive) return;
+    if (this.mode === "water") {
+      if (this.pour.old <= 0 && !this.pour.done) this.pour.on = true;
+      return;
+    }
+    if (this.game) {
+      if (!this.game.over) this.game.run.press(x, y);
+      return;
+    }
+    if (this.mode === "clean") {
+      this.cloth = { x, y, on: true };
+      this.dragged(x, y, 6);
+      return;
+    }
+    if (this.mode === "cups") this.pick(x, y);
+    if (this.mode === "lesson") this.click();
+  }
+
+  private dragged(x: number, y: number, d: number) {
+    if (this.game) {
+      if (!this.game.over) this.game.run.drag(x, y);
+      return;
+    }
+    if (this.mode === "clean") {
+      this.cloth.x = x;
+      this.cloth.y = y;
+      for (const m of this.messes) {
+        if (m.left > 0 && Math.abs(m.x - x) < 24 && Math.abs(m.y - y) < 17) {
+          m.left -= d * 0.03;
+          if (m.left <= 0) this.audio.wipe();
+        }
+      }
+      if (this.messes.length && this.messes.every((m) => m.left <= 0)) {
+        S.scrub(this.pet);
+        this.messes = [];
+        this.audio.good();
+        this.play("happy", 1.4);
+        this.home();
+        this.say(this.sp.clean.done);
+      }
+      return;
+    }
+    if (this.mode === "home" && this.onPet(x, y) && !this.pet.asleep && this.pet.alive) {
+      this.pet_ = Math.min(1, this.pet_ + d * 0.02);
+      const before = this.pet.fun;
+      S.amuse(this.pet, d * (before < 60 ? 0.05 : 0.012));
+      if (Math.random() < d * 0.02) this.hearts(1);
+      if (Math.random() < d * 0.004) this.audio.chirp();
+    }
+  }
+
+  private lifted(x: number, y: number, moved: number) {
+    this.cloth.on = false;
+    if (this.game) return this.game.run.lift();
+    if (this.mode === "water" && this.pour.on) {
+      this.pour.on = false;
+      if (this.pour.level > 0.12) this.filled();
+      return;
+    }
+    if (this.mode === "ball") {
+      this.ball.vx = Math.max(-300, Math.min(300, (x - this.ball.x) * 2.2));
+      this.audio.tap();
+      return;
+    }
+    if (this.mode !== "home" || moved > 14 || !this.pet.alive || !this.pet.adopted) return;
+    const z = this.hazard?.id;
+    if (z === "pan" && x > 60 && y > this.den.counter - 86 && y < this.den.counter + 50) return this.fixHazard();
+    const b = K.windowBox(this.view);
+    if (z === "window" && x < b.x + b.w + 10 && y < b.y + b.h + 20) return this.fixHazard();
+    const spot = H.SPOTS[z ?? ""];
+    if (spot && Math.hypot(x - spot.x, y - spot.y) < 54) return this.fixHazard();
+    if (this.pet.kind === "budgie" && Math.hypot(x - K.BELL.x, y - K.BELL.y - 10) < 26) {
+      this.bell = 1;
+      this.audio.bell();
+      return;
+    }
+    if (this.onPet(x, y)) {
+      if (this.pet.asleep) return this.say("Shh, she's asleep.");
+      this.play(this.pet.ill ? "shake" : ["happy", walks(this.pet.kind) ? "look" : "sing", "look"][Math.floor(Math.random() * 3)]!, 1.3);
+      if (this.pet.ill) this.audio.sad();
+      else this.audio.chirp();
+      return;
+    }
+    if (this.pet.asleep || this.pet.ill) return;
+    const { roam, y: ground } = this.den;
+    if (this.pet.kind === "fish") {
+      // She comes to a finger on the glass.
+      if (Math.abs(x) < 130 && y > H.surface(this.pet) && y < H.TANK.bed) this.go(Math.max(-70, Math.min(70, x)), Math.max(-66, Math.min(62, y)), false);
+    } else if (Math.abs(x) < 130 && Math.abs(y - ground) < 60) this.go(Math.max(-roam, Math.min(roam, x)), 0, false);
+  }
+
+  private filled() {
+    const { level } = this.pour;
+    this.pour.done = true;
+    S.pour(this.pet, level);
+    const perfect = level >= 0.68 && level <= 0.9;
+    if (perfect) this.pet.coins += 1;
+    this.audio[perfect ? "good" : "splash"]();
+    this.home();
+    if (this.pet.kind === "fish") this.play("happy", 1.6);
+    else
+      this.go(-this.den.eatX, 0, false, () => {
+        this.dir = 1;
+        this.play("drink", 3);
+      });
+    this.say(perfect ? this.sp.water.good : level > 1 ? "Oops, a bit of a flood. She has fresh water." : level < 0.68 ? "That's only a little water." : "Fresh water. Nearly spilled!");
+  }
+
+  private pick(x: number, y: number) {
+    const c = this.cups;
+    if (!c || c.state !== "pick" || y < 30) return;
+    let best = 0;
+    c.x.forEach((cx, i) => {
+      if (Math.abs(cx - x) < Math.abs(c.x[best]! - x)) best = i;
+    });
+    this.choose(best);
+  }
+
+  /** `i` counts from the left. */
+  chooseCup(i: number) {
+    const c = this.cups;
+    if (!c || c.state !== "pick") return;
+    const order = [0, 1, 2].sort((a, b) => c.x[a]! - c.x[b]!);
+    this.choose(order[i]!);
+  }
+
+  private choose(i: number) {
+    const c = this.cups!;
+    c.chosen = i;
+    c.state = "reveal";
+    c.t = 0;
+    if (i === c.treat) {
+      c.won += 1;
+      S.amuse(this.pet, 7, 2);
+      this.audio.good();
+      this.play("happy", 1.3);
+      this.hearts(4);
+    } else {
+      this.audio.bad();
+      S.amuse(this.pet, 3);
+      this.play("look", 1.2);
+    }
+    this.emit();
+  }
+
+  /* ---------- her body ---------- */
+
+  private play(name: string, len: number) {
+    if (name === "speak") {
+      this.bubble = { text: this.pet.kind === "dog" ? "Woof!" : "Meow!", t: 1.5 };
+      this.audio.chirp();
+    }
+    this.act = { name, t: 0, len };
+  }
+
+  private go(x: number, y: number, fly: boolean, then?: () => void) {
+    const d = Math.hypot(x - this.at.x, y - this.at.y);
+    if (d < 4) {
+      this.hop = null;
+      then?.();
+      return;
+    }
+    if (Math.abs(x - this.at.x) > 3) this.dir = Math.sign(x - this.at.x);
+    this.act = { name: "none", t: 0, len: 0 };
+    if (fly) this.audio.flap();
+    this.hop = { x0: this.at.x, y0: this.at.y, x1: x, y1: y, t: 0, len: fly ? 0.75 : this.pet.kind === "budgie" ? 0.18 + d / 210 : this.pet.kind === "fish" ? 0.35 + d / 120 : 0.2 + d / 110, fly, then };
+  }
+
+  private hearts(n: number) {
+    for (let i = 0; i < n; i++) this.bits.push({ x: this.at.x + 20 + Math.random() * 40 - 30, y: this.den.y + this.at.y - this.den.top + Math.random() * 20, vx: Math.random() * 30 - 15, vy: -38 - Math.random() * 26, t: -i * 0.09, life: 1.5, kind: "heart" });
+  }
+
+  private star() {
+    for (let i = 0; i < 7; i++) this.bits.push({ x: this.at.x + 16, y: this.den.y + this.at.y - this.den.top * 0.8, vx: Math.cos(i * 0.9) * 90, vy: Math.sin(i * 0.9) * 90, t: 0, life: 0.7, kind: "star" });
+  }
+
+  private speak(text: string) {
+    this.bubble = { text, t: 2.6 };
+    this.audio.talk(text);
+  }
+
+  /* ---------- time ---------- */
+
+  step(dt: number) {
+    this.t += dt;
+    const p = this.pet;
+    const alive = p.alive;
+    const had = p.ill;
+    if (p.adopted && alive) {
+      const fast = p.asleep && !p.lights ? 14 : 1;
+      const slept = p.asleep;
+      // Looking after her stops the clock: it shouldn't run while the tap does.
+      const busy = this.mode === "water" || this.mode === "clean";
+      S.live(p, busy ? 0 : (dt * fast) / S.DAY);
+      if (!p.alive) {
+        this.reset();
+        this.toast = "";
+        this.at.y = 0;
+        this.audio.farewell();
+        S.save(p);
+        this.emit();
+      } else if (slept && !p.asleep) {
+        this.audio.warble(12);
+        this.play("sing", 2.2);
+        this.say(`Good morning! It's day ${Math.floor(p.age) + 1} with ${p.name}.`, 4);
+      } else if (!slept && p.asleep) this.reset();
+      if (!had && p.ill) {
+        this.audio.squawk();
+        this.say(`${p.name} isn't well. Open Check-up.`, 6);
+        if (this.mode !== "water" && this.mode !== "clean") this.home();
+      }
+      this.danger(dt);
+    }
+    if (this.toastFor > 0 && (this.toastFor -= dt) <= 0) {
+      this.toast = "";
+      this.emit();
+    }
+    if (this.mode === "water") this.stepWater(dt);
+    if (this.mode === "ball") this.stepBall(dt);
+    if (this.mode === "cups") this.stepCups(dt);
+    if (this.mode === "lesson") this.stepLesson(dt);
+    const z = this.game;
+    if (z) {
+      z.run.step(dt);
+      if (z.run.over && !z.over) {
+        this.finish();
+        if (z.run.left === undefined) this.audio.sad();
+        else this.audio.good();
+        this.emit();
+      }
+    }
+    this.behave(dt);
+    this.pose_(dt);
+    for (const b of this.bits) {
+      b.t += dt;
+      if (b.t < 0) continue;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      if (b.kind === "husk" || b.kind === "drop") b.vy += 420 * dt;
+    }
+    this.bits = this.bits.filter((b) => b.t < b.life);
+    this.bubble.t -= dt;
+    this.bell = Math.max(0, this.bell - dt * 0.6);
+    this.crumbs = Math.max(0, this.crumbs - dt);
+    this.lid += ((this.act.name === "jump" && this.act.t < this.act.len ? 1 : 0) - this.lid) * Math.min(1, dt * 9);
+    this.pet_ = Math.max(0, this.pet_ - dt * 0.7);
+    this.night += ((p.lights ? (S.isNight(p) ? 0.32 : 0) : 1) - this.night) * Math.min(1, dt * 2.5);
+    this.open += ((this.hazard?.id === "window" ? 1 : 0) - this.open) * Math.min(1, dt * 3);
+    if ((this.emitIn -= dt) <= 0) this.emit();
+    if ((this.saveIn -= dt) <= 0) {
+      this.saveIn = 5;
+      S.save(p);
+    }
+  }
+
+  private danger(dt: number) {
+    const p = this.pet;
+    if (this.mode !== "home") return;
+    if (this.hazard) {
+      this.hazard.t += dt;
+      if (this.hazard.id === "pan" && Math.random() < dt * 1.5) this.audio.sizzle();
+      if (this.hazard.t > HAZARD_TIME) {
+        const z = this.hazard;
+        this.hazard = null;
+        this.hazardIn = 150;
+        p.health = Math.max(6, p.health - z.harm);
+        S.catchIll(p, z.ill);
+        this.audio.squawk();
+        this.say(`${p.name} ${z.late}`, 6);
+      }
+      return;
+    }
+    if (p.asleep || S.isNight(p) || p.ill) return;
+    if ((this.hazardIn -= dt) <= 0) {
+      this.hazard = { ...this.sp.dangers[Math.random() < 0.5 ? 0 : 1], t: 0 };
+      this.audio.squawk();
+      this.emit();
+    }
+  }
+
+  private stepWater(dt: number) {
+    const w = this.pour;
+    if (w.old > 0) {
+      w.old = Math.max(0, w.old - dt / 1.1);
+      return;
+    }
+    if (w.on) {
+      w.level += dt * 0.42;
+      if (Math.random() < dt * 14) this.audio.pour();
+      if (w.level > 1.12) {
+        w.on = false;
+        this.filled();
+      }
+    }
+  }
+
+  private stepBall(dt: number) {
+    const b = this.ball;
+    b.x += b.vx * dt;
+    b.r += (b.vx * dt) / 13;
+    b.vx *= Math.exp(-dt * 0.9);
+    if (b.x < -100) {
+      b.x = -100;
+      b.vx = Math.abs(b.vx) * 0.8;
+    }
+    if (b.x > 100) {
+      b.x = 100;
+      b.vx = -Math.abs(b.vx) * 0.8;
+    }
+    if (this.hop || this.act.name === "happy") return;
+    const d = b.x - this.at.x;
+    if (Math.abs(d) < 46) {
+      this.dir = Math.sign(d) || 1;
+      b.vx = this.dir * (150 + Math.random() * 90) * (Math.abs(b.x) > 70 && Math.sign(b.x) === this.dir ? -1 : 1);
+      b.hits += 1;
+      S.amuse(this.pet, 5);
+      this.pet.rest = Math.max(0, this.pet.rest - 1.2);
+      this.audio.chirp();
+      this.audio.tap();
+      this.play("happy", 0.6);
+      this.hearts(1);
+      this.emit();
+      if (S.refuses(this.pet, true)) {
+        this.home();
+        this.say("That's enough for now. She's tired.");
+      }
+    } else if (Math.abs(b.vx) < 120) this.go(Math.max(-78, Math.min(78, b.x - Math.sign(d) * 34)), K.FLOOR - 8, false);
+  }
+
+  private stepCups(dt: number) {
+    const c = this.cups!;
+    c.t += dt;
+    const speed = Math.max(0.24, 0.52 - c.round * 0.055);
+    if (c.state === "show" && c.t > 1.7) {
+      c.state = "mix";
+      c.t = 0;
+      c.swaps = 2 + c.round;
+      this.mix(c);
+    } else if (c.state === "mix") {
+      const slot = [-88, 0, 88];
+      if (c.t >= speed) {
+        // Settle on exact places before the next swap.
+        c.x = c.x.map((x) => slot.reduce((m, s) => (Math.abs(s - x) < Math.abs(m - x) ? s : m), slot[0]!));
+        c.t = 0;
+        if (--c.swaps <= 0) {
+          c.state = "pick";
+          this.emit();
+        } else this.mix(c);
+      } else {
+        const k = ease(c.t / speed);
+        c.x[c.a] = lerp(this.from[0]!, this.from[1]!, k);
+        c.x[c.b] = lerp(this.from[1]!, this.from[0]!, k);
+      }
+    } else if (c.state === "reveal" && c.t > 1.5) {
+      if (c.chosen === c.treat && c.round < 6) {
+        c.round += 1;
+        c.treat = Math.floor(Math.random() * 3);
+        c.state = "show";
+      } else c.state = "over";
+      c.t = 0;
+      this.emit();
+    }
+  }
+
+  private from = [0, 0];
+  private mix(c: { a: number; b: number; x: number[] }) {
+    c.a = Math.floor(Math.random() * 3);
+    c.b = (c.a + 1 + Math.floor(Math.random() * 2)) % 3;
+    this.from = [c.x[c.a]!, c.x[c.b]!];
+    this.audio.wipe();
+  }
+
+  private stepLesson(_dt: number) {
+    const l = this.lesson!;
+    if (l.done || this.hop || this.act.t < this.act.len) return;
+    // The last thing she did has finished.
+    if (this.act.name === l.trick.id && l.shown >= 5) {
+      l.done = true;
+      const was = this.pet.tricks[l.trick.id] ?? 0;
+      const now = S.lesson(this.pet, l.trick.id, l.hits);
+      l.gained = now > was;
+      if (l.gained) {
+        this.audio.good();
+        this.hearts(6);
+        this.play("happy", 1.4);
+      } else this.audio.sad();
+      S.save(this.pet);
+      this.emit();
+      return;
+    }
+    l.judged = false;
+    const others = fillers(this.pet.kind, l.trick.id);
+    if (l.gap >= 2 || (l.gap > 0 && Math.random() < 0.5)) {
+      l.gap = 0;
+      l.shown += 1;
+      this.play(l.trick.id, Math.max(1.25, l.trick.secs * 0.62));
+      if (l.trick.id === "talk") this.speak("chk-chk");
+      this.emit();
+    } else {
+      l.gap += 1;
+      this.play(others[Math.floor(Math.random() * others.length)]!, 1.1);
+    }
+  }
+
+  private behave(dt: number) {
+    const p = this.pet;
+    if (this.hop) {
+      const h = this.hop;
+      h.t += dt;
+      const k = Math.min(1, h.t / h.len);
+      this.at.x = lerp(h.x0, h.x1, ease(k));
+      this.at.y = lerp(h.y0, h.y1, ease(k));
+      if (k >= 1) {
+        this.hop = null;
+        h.then?.();
+      }
+    }
+    const a = this.act;
+    if (a.t < a.len) {
+      const was = a.t;
+      a.t += dt;
+      const every = (n: number) => Math.floor(was / n) !== Math.floor(a.t / n);
+      if (a.name === "eat" && every(0.42)) {
+        this.audio.crunch();
+        for (let i = 0; i < 3; i++) this.bits.push({ x: this.den.foodX, y: this.pet.kind === "fish" ? H.surface(p) + 10 : this.den.y, vx: Math.random() * 60 - 30, vy: -50 - Math.random() * 40, t: 0, life: 0.6, kind: "husk" });
+      }
+      if (a.name === "jump" && ((was < a.len * 0.32 && a.t >= a.len * 0.32) || (was < a.len * 0.86 && a.t >= a.len * 0.86))) {
+        this.audio.splash();
+        for (let i = 0; i < 12; i++) this.bits.push({ x: this.at.x + (Math.random() - 0.5) * 30, y: H.surface(p), vx: Math.random() * 160 - 80, vy: -70 - Math.random() * 110, t: 0, life: 0.8, kind: "drop" });
+      }
+      if (a.name === "drink" && every(0.5)) this.audio.sip();
+      if (a.name === "bell" && every(0.45) && a.t > 0.3) {
+        this.bell = 1;
+        this.audio.bell();
+      }
+      if (a.name === "turn" && was < a.len * 0.35 && a.t >= a.len * 0.35) this.dir *= -1;
+      if (a.name === "turn" && was < a.len * 0.75 && a.t >= a.len * 0.75) this.dir *= -1;
+      if (p.kind === "budgie" && (a.name === "sing" || a.name === "dance") && every(0.4)) this.bits.push({ x: this.at.x + this.dir * 44, y: this.at.y - 140, vx: this.dir * 26, vy: -30, t: 0, life: 1.3, kind: "note" });
+      if (a.t >= a.len && this.mode !== "lesson") this.act = { name: "none", t: 0, len: 0 };
+      return;
+    }
+    if (!p.alive || this.hop) return;
+    if (p.asleep) {
+      if (Math.random() < dt * 0.7) this.bits.push({ x: this.at.x + 40, y: this.den.y + this.at.y - (walks(p.kind) ? 62 : p.kind === "fish" ? 26 : 130), vx: 9, vy: -20, t: 0, life: 2.4, kind: "z" });
+      return;
+    }
+    if (this.mode !== "home" || (this.idleIn -= dt) > 0) return;
+    this.idleIn = 1.8 + Math.random() * 3.2;
+    if (p.ill || p.health < 25) {
+      if (this.at.x !== 0 || this.at.y !== this.rest_()) this.go(0, this.rest_(), false);
+      else if (Math.random() < 0.3) this.audio.sad();
+      return;
+    }
+    const r = Math.random();
+    if (p.kind !== "budgie") return this.idle(r);
+    if (r < 0.24) this.play("groom", 2.2);
+    else if (r < 0.36) this.play("scratch", 1.2);
+    else if (r < 0.56) this.go(Math.round(Math.random() * 100 - 50), 0, false);
+    else if (r < 0.7) {
+      this.play("sing", 1.8);
+      if (p.fun > 35) this.audio.warble();
+    } else if (r < 0.78 && (p.tricks.talk ?? 0) >= 1) {
+      this.play("talk", 1.6);
+      this.speak(p.word);
+    } else if (r < 0.9) this.play("look", 1.4);
+    else this.dir *= -1;
+  }
+
+  private idle(r: number) {
+    const p = this.pet;
+    const { roam } = this.den;
+    if (p.kind === "fish") {
+      if (r < 0.74) {
+        this.idleIn = 0.6 + Math.random() * 1.8;
+        this.go(Math.round((Math.random() - 0.5) * 2 * roam), Math.round(-50 + Math.random() * 100), false);
+      } else if (r < 0.88) this.go(this.at.x, 6, false, () => this.play("groom", 2.6));
+      else this.play("look", 1.6);
+      return;
+    }
+    const known = this.sp.tricks.filter((t) => (p.tricks[t.id] ?? 0) >= 2);
+    if (r < 0.2) this.play("groom", 2.4);
+    else if (r < 0.3) this.play("scratch", 1.3);
+    else if (r < 0.6) this.go(Math.round((Math.random() - 0.5) * 2 * roam), 0, false);
+    else if (r < 0.66 && known.length) {
+      // Showing off, hoping for a treat.
+      const t = known[Math.floor(Math.random() * known.length)]!;
+      this.go(0, 0, false, () => this.play(t.id, t.secs));
+    } else if (r < 0.72 && (p.kind === "dog" || p.kind === "cat")) this.play("speak", 1.1);
+    else if (r < 0.92) this.play("look", 1.8);
+    else this.dir *= -1;
+  }
+
+  private pose_(dt: number) {
+    const p = this.pet;
+    const t = this.t;
+    const a = this.act;
+    const k = a.len ? a.t / a.len : 0;
+    const inOut = Math.sin(Math.min(1, k * 1.0) * Math.PI);
+    const q: Pose = { ...POSE, face: this.dir };
+    this.extra = { zoom: 1, prop: "" };
+    q.squash = Math.sin(t * 2.4) * 0.12;
+    q.head = this.tilt;
+    if (Math.random() < dt * 0.5) this.tilt = (Math.random() - 0.5) * 0.36;
+    if ((this.blink -= dt) < 0) this.blink = 2 + Math.random() * 3.5;
+    q.eye = this.blink < 0.13 ? 0 : 1;
+    let quick = 11;
+
+    if (p.kind !== "budgie") return this.poseOther(dt, q, a.t < a.len ? a.name : "none", k);
+    if (this.at.y > 20) {
+      // On the tray she stands level, tail clear of the floor.
+      q.lean = 0.78;
+      q.head = -0.62;
+    }
+    const act = a.t < a.len ? a.name : "none";
+    if (act === "eat" || act === "drink") {
+      const dip = act === "eat" ? Math.abs(Math.sin(a.t * 7.5)) : a.t % 1 < 0.45 ? 1 : 0;
+      const up = act === "drink" && !dip;
+      q.lean = up ? 0.75 : 1.2 + dip * 0.2;
+      q.head = up ? -1.05 : 0.38 + dip * 0.14;
+      q.hx = 6;
+      q.hy = up ? 0 : 6 + dip * 5;
+      q.beak = act === "eat" ? 0.3 * (1 - dip) : 0;
+    } else if (act === "groom") {
+      q.head = 0.75;
+      q.hx = -13;
+      q.hy = 12 + Math.sin(a.t * 16) * 2;
+      q.lean = -0.08;
+      q.fluff = 0.35;
+      q.eye = 0.55;
+    } else if (act === "scratch") {
+      q.foot = 0.75;
+      q.head = 0.45 + Math.sin(a.t * 34) * 0.06;
+      q.hy = 7;
+      q.eye = 0.4;
+    } else if (act === "wave") {
+      q.foot = inOut * (0.95 + Math.sin(a.t * 15) * 0.12);
+      q.head = -0.12;
+      q.lean = -0.05;
+    } else if (act === "sing") {
+      q.head = -0.16 + Math.sin(a.t * 9) * 0.07;
+      q.beak = 0.35 + Math.abs(Math.sin(a.t * 17)) * 0.5;
+      q.fluff = 0.2;
+    } else if (act === "talk") {
+      q.head = Math.sin(a.t * 6) * 0.1;
+      q.beak = 0.25 + Math.abs(Math.sin(a.t * 14)) * 0.75;
+      q.lean = 0.07;
+    } else if (act === "dance") {
+      q.hy = Math.sin(a.t * 13) * 13;
+      q.head = Math.sin(a.t * 6.5) * 0.26;
+      q.squash = Math.sin(a.t * 13) * 0.9;
+      q.x += Math.sin(a.t * 6.5) * 9;
+      quick = 30;
+    } else if (act === "happy") {
+      q.y -= Math.abs(Math.sin(a.t * 10)) * 9;
+      q.open = 0.55 * inOut;
+      q.flap = Math.sin(a.t * 26) * 0.4;
+      q.beak = 0.3;
+      quick = 30;
+    } else if (act === "bell") {
+      q.hy = -13;
+      q.hx = -4;
+      q.lean = -0.14 + Math.sin(a.t * 14) * 0.05;
+      q.head = -0.62 + Math.sin(a.t * 14) * 0.2;
+      quick = 20;
+    } else if (act === "step") {
+      const on = Math.min(1, k * 4, (1 - k) * 4);
+      q.x += on * 30;
+      q.y -= on * 26 + Math.sin(Math.min(1, k * 4) * Math.PI) * 12;
+      quick = 24;
+    } else if (act === "turn") {
+      q.y -= Math.abs(Math.sin(k * Math.PI * 2)) * 8;
+      quick = 16;
+    } else if (act === "look") {
+      q.head = 0.34;
+      q.hx = 4;
+      q.lean = 0.12;
+    } else if (act === "shake") {
+      q.fluff = 1;
+      q.head = Math.sin(a.t * 30) * 0.16;
+      quick = 30;
+    }
+    if (this.mode === "cups" && act === "none") {
+      const c = this.cups!;
+      q.lean = 0.2;
+      q.head = 0.4 + c.x[c.treat]! * 0.001;
+      this.dir = c.x[c.treat]! < -30 ? -1 : c.x[c.treat]! > 30 ? 1 : this.dir;
+    }
+    if (this.pet_ > 0.05 && act !== "eat" && act !== "drink") {
+      q.head = 0.3 * this.pet_ + 0.05;
+      q.fluff = Math.max(q.fluff, 0.55 * this.pet_);
+      q.eye = Math.min(q.eye, 1 - 0.75 * this.pet_);
+    }
+    if (p.asleep) {
+      q.fluff = 0.9;
+      q.eye = 0;
+      q.head = 0.34;
+      q.hx = -6;
+      q.hy = 11;
+      q.squash = Math.sin(t * 1.5) * 0.35;
+      quick = 4;
+    } else if (p.ill || p.health < 25) {
+      q.fluff = Math.max(q.fluff, 0.95);
+      q.eye = Math.min(q.eye, 0.42);
+      q.hy += 7;
+      q.tail = Math.sin(t * 5) * 0.09;
+    } else if (S.isNight(p) || p.rest < 18) q.eye = Math.min(q.eye, 0.55);
+
+    const h = this.hop;
+    if (h) {
+      const kk = Math.min(1, h.t / h.len);
+      if (h.fly) {
+        q.open = Math.min(1, Math.sin(kk * Math.PI) * 2.4);
+        q.flap = Math.sin(t * 34);
+        q.lean = 0.5;
+        q.y -= Math.sin(kk * Math.PI) * 46;
+      } else {
+        const n = Math.max(1, Math.round(Math.hypot(h.x1 - h.x0, h.y1 - h.y0) / 34));
+        q.y -= Math.abs(Math.sin(kk * Math.PI * n)) * 9;
+      }
+      quick = 26;
+    }
+    const m = 1 - Math.exp(-dt * quick);
+    const o = this.pose;
+    o.x = q.x;
+    o.y = lerp(o.y, q.y, h ? 1 : m);
+    if (Math.abs(q.y - o.y) > 60) o.y = q.y;
+    o.face = lerp(o.face, q.face, 1 - Math.exp(-dt * 16));
+    for (const key of ["lean", "head", "hx", "hy", "fluff", "open", "eye", "beak", "foot", "tail", "squash"] as const) o[key] = lerp(o[key], q[key], key === "eye" ? 1 - Math.exp(-dt * 22) : m);
+    o.flap = q.flap;
+  }
+
+  /** The same for everyone but the budgie. */
+  private poseOther(dt: number, q: Pose, act: string, k: number) {
+    const p = this.pet;
+    const t = this.t;
+    const o = this.pose;
+    const kind = p.kind;
+    const fish = kind === "fish";
+    let quick = QUICK[act] ?? 11;
+    if (fish) moveFish(q, act, this.act.t, k, t, this.extra, this.den.y + this.at.y - H.surface(p));
+    else moveBeast(kind, q, act, this.act.t, k, t, this.extra);
+    if (this.mode === "cups" && act === "none") {
+      const x = this.cups!.x[this.cups!.treat]!;
+      if (Math.abs(x) > 30) this.dir = Math.sign(x);
+      if (fish) q.lean = 0.3 * this.dir;
+      else q.head = 0.3;
+    }
+    if (this.pet_ > 0.05 && act !== "eat" && act !== "drink") {
+      q.eye = Math.min(q.eye, 1 - 0.8 * this.pet_);
+      q.head = 0.16 * this.pet_;
+      q.hy = 4 * this.pet_;
+      if (kind === "dog") q.tail = Math.sin(t * 20) * 0.6 * this.pet_;
+      if (kind === "cat" || kind === "rabbit") q.lie = Math.max(q.lie, 0.7 * this.pet_);
+    }
+    const h = this.hop;
+    if (h) {
+      const kk = Math.min(1, h.t / h.len);
+      if (fish) {
+        q.swim = t * 13;
+        q.lean = Math.max(-0.5, Math.min(0.5, (h.y1 - h.y0) / 130)) * this.dir * Math.sin(kk * Math.PI);
+      } else {
+        q.run = kind === "rabbit" ? 0.8 : 0.55;
+        q.step = t * (kind === "hamster" ? 20 : 11);
+        if (kind === "rabbit") q.y -= Math.abs(Math.sin(kk * Math.PI * Math.max(1, Math.round(Math.abs(h.x1 - h.x0) / 40)))) * 15;
+      }
+      quick = 26;
+    }
+    if (p.asleep) {
+      q.eye = 0;
+      q.lie = fish ? 0 : 1;
+      q.tail = 0;
+      q.hy = fish ? 0 : 9;
+      q.head = fish ? 0 : 0.24;
+      q.beak = 0;
+      q.squash = Math.sin(t * 1.5) * 0.9;
+      if (fish) q.swim = t * 1.6;
+      quick = 4;
+    } else if (p.ill || p.health < 25) {
+      q.fluff = 1;
+      q.eye = Math.min(q.eye, 0.42);
+      q.beak = 0;
+      if (fish) {
+        q.lean = 0.4 + Math.sin(t * 0.8) * 0.12;
+        q.swim = t * 2.4;
+      } else if (act === "none" && !h) {
+        q.lie = 0.85;
+        q.hy = 8;
+        q.tail = 0;
+      }
+    } else if (S.isNight(p) || p.rest < 18) q.eye = Math.min(q.eye, 0.55);
+
+    const run = this.game?.run;
+    if (run?.pose) {
+      Object.assign(q, POSE, { eye: 1, swim: t * 5 });
+      run.pose(q, t);
+      this.at = { x: q.x, y: 0 };
+      this.dir = q.face;
+      q.x = 0;
+      q.y /= run.size ?? 1;
+      o.y = q.y;
+      quick = 22;
+    }
+    const m = 1 - Math.exp(-dt * quick);
+    o.x = q.x;
+    o.y = lerp(o.y, q.y, h ? 1 : m);
+    o.face = act === "spin" || act === "circle" ? q.face : lerp(o.face, q.face, 1 - Math.exp(-dt * 16));
+    for (const key of ["lean", "head", "hx", "hy", "fluff", "open", "eye", "beak", "foot", "tail", "squash", "sit", "lie", "rear", "dip", "run"] as const) o[key] = lerp(o[key], q[key], m);
+    o.roll = q.roll;
+    o.step = q.step;
+    o.swim = q.swim;
+  }
+
+  /* ---------- drawing ---------- */
+
+  private draw() {
+    const g = this.g;
+    if (!g || !this.w || !this.canvas) return;
+    const d = this.canvas.width / this.w;
+    const p = this.pet;
+    g.setTransform(d, 0, 0, d, 0, 0);
+    if (this.mode === "water") {
+      K.drawSink(g, this.w, this.h, this.pour.level, this.pour.old, this.pour.on, this.t);
+      return;
+    }
+    const young = S.isYoung(p);
+    const ak = `${p.kind}${p.colour}${young}${this.w}x${this.h}`;
+    if (ak !== this.artKey) {
+      this.artKey = ak;
+      const res = Math.min(5, this.s * d * 1.1 * Math.max(1, this.den.size));
+      this.art = p.kind === "budgie" ? paintBird(p.colour, young, res) : p.kind === "fish" ? paintFish(p.colour, young, res) : paintBeast(g, p.kind, p.colour, young, res);
+    }
+    if (this.game?.run.draw) {
+      g.lineCap = "round";
+      g.lineJoin = "round";
+      this.game.run.draw(g, this.w, this.h, this.t);
+      return;
+    }
+    const den = this.den;
+    const v: K.View = { ...this.view, counter: den.counter, floor: den.floor };
+    const rk = `${den.counter}${p.wall}${this.w}x${this.h}`;
+    if (rk !== this.roomKey) {
+      this.roomKey = rk;
+      const c = this.room ?? document.createElement("canvas");
+      const k = this.s * Math.min(d, 1.5) * 0.72;
+      c.width = Math.ceil(v.w * k);
+      c.height = Math.ceil((v.bottom - v.top) * k);
+      const rg = c.getContext("2d");
+      if (rg) {
+        rg.setTransform(k, 0, 0, k, (v.w / 2) * k, -v.top * k);
+        K.paintRoom(rg, v, p);
+      }
+      this.room = c;
+    }
+    const want = this.mode === "clean" ? { ...den.clean } : { x: 0, y: (v.top + v.bottom) / 2, z: 1 };
+    if (want.z > 1) {
+      // On a wide screen there's room to see all of her without coming so close.
+      want.z = Math.min(want.z, Math.max(1.05, this.h / this.s / 300));
+      const half = this.h / this.s / want.z / 2;
+      want.y = Math.min(want.y, v.bottom - half);
+    }
+    const m = Math.min(1, 0.14);
+    this.cam.x += (want.x - this.cam.x) * m;
+    this.cam.y += (want.y - this.cam.y) * m;
+    this.cam.z += (want.z - this.cam.z) * m;
+    if (want.z === 1 && Math.abs(this.cam.z - 1) < 0.004) this.cam = { ...want };
+    const z = this.s * this.cam.z;
+    g.translate(this.w / 2, this.h / 2);
+    g.scale(z, z);
+    g.translate(-this.cam.x, -this.cam.y);
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    g.drawImage(this.room!, -v.w / 2, v.top, v.w, v.bottom - v.top);
+    K.paintSky(g, v, p.clock, this.open);
+    const bad = this.hazard?.id ?? "";
+    const smoke = bad === "pan" ? Math.min(1, 0.35 + this.hazard!.t / 12) : 0;
+    K.drawPan(g, v, smoke, this.t);
+    if (H.onHer(p.kind) && this.mode !== "clean" && p.adopted) H.drawHints(g, p);
+    H.drawHome(g, v, p, { t: this.t, night: this.night, tint: this.foodTint, hazard: bad, bell: this.bell, crumbs: this.crumbs > 0, turn: this.wheel });
+    const messes = this.mode === "clean" ? this.messes : H.onHer(p.kind) || !p.adopted ? [] : Array.from({ length: Math.min(12, Math.floor((100 - p.clean) / 8)) }, (_, i) => H.messAt(p.kind, i));
+    const over = p.kind === "fish" || H.onHer(p.kind);
+    if (!over) for (const x of messes) H.drawMess(g, p.kind, x);
+    if (p.ill && p.ill.doses > 0) H.drawCare(g, p);
+    const run = this.game?.run;
+
+    if (p.alive) {
+      if (this.mode === "ball") this.drawBall(g);
+      if (this.act.name === "step" || this.lesson?.trick.id === "step") {
+        const yy = this.act.name === "step" && this.act.t < this.act.len ? -24 : -12;
+        g.fillStyle = "#c08a4e";
+        g.beginPath();
+        g.roundRect(-4, yy, v.w / 2 + 10, 9, 5);
+        g.fill();
+        g.fillStyle = "rgba(255,235,190,.4)";
+        g.fillRect(0, yy + 1.5, v.w / 2, 2);
+      }
+      run?.back?.(g, this.t);
+      const ring = this.extra.prop === "hoop";
+      if (ring) H.drawRingBack(g, 0, den.y, 46);
+      this.zoom += (this.extra.zoom - this.zoom) * 0.2;
+      const size = (run?.size ?? den.size) * this.zoom;
+      g.save();
+      g.translate(this.at.x, den.y + this.at.y);
+      g.scale(size, size);
+      this.paintPet(g, this.pose);
+      if (this.extra.prop === "seed") drawThing(g, "sunflower", 26 * Math.sign(this.pose.face), -44, 0.62, 0.5);
+      g.restore();
+      if (ring) H.drawRingFront(g, 0, den.y, 46);
+    } else this.drawFarewell(g);
+    H.drawFront(g, p, this.t, bad, this.lid);
+    if (over) for (const x of messes) H.drawMess(g, p.kind, x);
+    H.drawRing(g, bad, this.t);
+    run?.front?.(g, this.t);
+    if (this.cups) this.drawCups(g);
+    if (this.mode === "clean" && this.cloth.on) {
+      g.save();
+      g.translate(this.cloth.x, this.cloth.y);
+      g.fillStyle = "#f2c64b";
+      g.beginPath();
+      g.roundRect(-24, -13, 48, 26, 7);
+      g.fill();
+      g.strokeStyle = "rgba(160,110,10,.5)";
+      g.lineWidth = 1.5;
+      for (let i = -14; i <= 14; i += 9) {
+        g.beginPath();
+        g.moveTo(i, -9);
+        g.lineTo(i, 9);
+        g.stroke();
+      }
+      g.restore();
+    }
+    for (const b of this.bits) this.drawBit(g, b);
+    if (this.bubble.t > 0) this.drawBubble(g);
+
+    if (this.night > 0.01) {
+      g.setTransform(d, 0, 0, d, 0, 0);
+      g.globalCompositeOperation = "multiply";
+      g.fillStyle = `rgba(48,58,112,${0.8 * this.night})`;
+      g.fillRect(0, 0, this.w, this.h);
+      g.globalCompositeOperation = "source-over";
+    }
+    if (smoke > 0.6) {
+      g.setTransform(d, 0, 0, d, 0, 0);
+      g.fillStyle = `rgba(110,108,112,${(smoke - 0.6) * 0.5})`;
+      g.fillRect(0, 0, this.w, this.h);
+    }
+  }
+
+  private paintPet(g: Ctx, q: Pose) {
+    const { kind } = this.pet;
+    if (kind === "budgie") drawBird(g, this.art as BirdArt, q);
+    else if (kind === "fish") drawFish(g, this.art as FishArt, q);
+    else drawBeast(g, this.art as BeastArt, q);
+  }
+
+  private drawBall(g: Ctx) {
+    const b = this.ball;
+    g.fillStyle = "rgba(40,20,5,.3)";
+    g.beginPath();
+    g.ellipse(b.x + 2, K.FLOOR + 6, 14, 4, 0, 0, 7);
+    g.fill();
+    g.save();
+    g.translate(b.x, K.FLOOR - 8);
+    g.rotate(b.r);
+    ["#e2574c", "#f3b43f", "#3f86c6", "#4aa564"].forEach((c, i) => {
+      g.fillStyle = c;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.arc(0, 0, 14, (i * Math.PI) / 2, ((i + 1) * Math.PI) / 2);
+      g.fill();
+    });
+    g.fillStyle = "#fff";
+    g.beginPath();
+    g.arc(0, 0, 4, 0, 7);
+    g.fill();
+    g.restore();
+    g.fillStyle = "rgba(255,255,255,.4)";
+    g.beginPath();
+    g.ellipse(b.x - 5, K.FLOOR - 15, 4, 2.5, -0.6, 0, 7);
+    g.fill();
+  }
+
+  private drawCups(g: Ctx) {
+    const c = this.cups!;
+    const base = this.den.cupY;
+    c.x.forEach((x, i) => {
+      let lift = 0;
+      if (c.state === "show" && i === c.treat) lift = Math.min(1, c.t * 4, (1.6 - c.t) * 4);
+      if ((c.state === "reveal" || c.state === "over") && (i === c.chosen || (c.t > 0.6 && i === c.treat) || (c.state === "over" && i === c.treat))) lift = c.state === "over" ? 1 : Math.min(1, c.t * 5);
+      lift = Math.max(0, lift);
+      const swap = c.state === "mix" && (i === c.a || i === c.b) ? Math.sin(Math.min(1, c.t / Math.max(0.24, 0.52 - c.round * 0.055)) * Math.PI) * (i === c.a ? 9 : -7) : 0;
+      if (i === c.treat && lift > 0.05) {
+        if (this.pet.kind === "budgie") K.drawMillet(g, x, base - 6, 1);
+        else drawThing(g, this.sp.treatPic, x, base - 12, 0.95);
+      }
+      K.drawCup(g, x, base + swap, lift, "#4b8f9b");
+    });
+  }
+
+  private drawFarewell(g: Ctx) {
+    // A small bunch of flowers where she used to be, and one feather from a budgie.
+    const { kind } = this.pet;
+    if (kind !== "budgie") {
+      g.translate(-36 * 1.5, this.den.y + (kind === "fish" ? H.TANK.bed - 6 : -4) - K.FLOOR * 1.5);
+      g.scale(1.5, 1.5);
+      this.flowers(g);
+      g.scale(1 / 1.5, 1 / 1.5);
+      g.translate(36 * 1.5, -(this.den.y + (kind === "fish" ? H.TANK.bed - 6 : -4) - K.FLOOR * 1.5));
+      return;
+    }
+    g.save();
+    g.translate(-34, K.FLOOR - 6);
+    g.rotate(-0.22);
+    const p = this.art as BirdArt;
+    g.scale(0.62, 0.62);
+    g.rotate(-1.95);
+    g.drawImage(p.tail.c, -28, -8, p.tail.c.width / p.tail.k, p.tail.c.height / p.tail.k);
+    g.restore();
+    this.flowers(g);
+  }
+
+  private flowers(g: Ctx) {
+    for (const [x, y, c] of [[24, -16, "#f7f2ff"], [38, -22, "#f4c6d6"], [50, -14, "#fbe9a8"], [36, -9, "#ffffff"]] as const) {
+      g.strokeStyle = "#5f8f4e";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(36, K.FLOOR + 6);
+      g.lineTo(x, K.FLOOR + y);
+      g.stroke();
+      g.fillStyle = c;
+      for (let i = 0; i < 6; i++) {
+        g.beginPath();
+        g.ellipse(x + Math.cos(i * 1.05) * 5, K.FLOOR + y + Math.sin(i * 1.05) * 5, 4, 2.7, i * 1.05, 0, 7);
+        g.fill();
+      }
+      g.fillStyle = "#e0a93a";
+      g.beginPath();
+      g.arc(x, K.FLOOR + y, 2.6, 0, 7);
+      g.fill();
+    }
+  }
+
+  private drawBit(g: Ctx, b: Bit) {
+    if (b.t < 0) return;
+    const k = b.t / b.life;
+    g.save();
+    g.translate(b.x, b.y);
+    g.globalAlpha = Math.min(1, (1 - k) * 2);
+    if (b.kind === "heart") {
+      g.fillStyle = "#e8496a";
+      g.scale(0.9, 0.9);
+      g.beginPath();
+      g.moveTo(0, 7);
+      g.bezierCurveTo(-13, -2, -7, -12, 0, -5);
+      g.bezierCurveTo(7, -12, 13, -2, 0, 7);
+      g.fill();
+    } else if (b.kind === "star") {
+      g.fillStyle = "#f7b92f";
+      g.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 ? 3 : 7;
+        g.lineTo(Math.cos(i * 0.628) * r, Math.sin(i * 0.628) * r);
+      }
+      g.fill();
+    } else if (b.kind === "note") {
+      g.fillStyle = "#3a3f58";
+      g.strokeStyle = "#3a3f58";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.ellipse(0, 5, 4.4, 3.3, -0.4, 0, 7);
+      g.fill();
+      g.beginPath();
+      g.moveTo(4, 4);
+      g.lineTo(4, -10);
+      g.quadraticCurveTo(9, -8, 9, -2);
+      g.stroke();
+    } else if (b.kind === "z") {
+      g.fillStyle = "#e9edff";
+      g.font = `800 ${13 + k * 10}px Manrope, sans-serif`;
+      g.fillText("z", 0, 0);
+    } else {
+      g.fillStyle = b.kind === "husk" ? "#e2c083" : "#8fd0ee";
+      g.beginPath();
+      g.ellipse(0, 0, 2.6, 1.6, b.t * 9, 0, 7);
+      g.fill();
+    }
+    g.restore();
+  }
+
+  private drawBubble(g: Ctx) {
+    g.font = "700 15px Manrope, sans-serif";
+    const text = this.bubble.text;
+    const w = g.measureText(text).width + 22;
+    const lim = this.view.w / 2 - w / 2 - 6;
+    const x = Math.max(-lim, Math.min(lim, this.at.x + this.dir * 62));
+    const y = this.den.y + this.at.y - this.den.top - 40;
+    g.globalAlpha = Math.min(1, this.bubble.t * 3);
+    g.fillStyle = "#fffdf7";
+    g.beginPath();
+    g.roundRect(x - w / 2, y - 15, w, 30, 14);
+    g.moveTo(x - this.dir * 14, y + 13);
+    g.lineTo(this.at.x + this.dir * 34, y + 30);
+    g.lineTo(x - this.dir * 2, y + 13);
+    g.fill();
+    g.fillStyle = "#2f2a26";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(text, x, y + 0.5);
+    g.textAlign = "start";
+    g.textBaseline = "alphabetic";
+    g.globalAlpha = 1;
+  }
+}
