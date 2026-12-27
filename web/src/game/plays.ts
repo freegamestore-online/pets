@@ -10,6 +10,7 @@ export interface Env {
   size: number; // how big she is in her home
   pet: (g: Ctx, q: Pose, size: number) => void; // feet, or middle for a fish, at 0,0
   sfx: (s: Sound) => void;
+  note?: (i: number) => void; // one of four, low to high
   rnd: () => number;
   toys: string[];
 }
@@ -30,23 +31,23 @@ export interface Play {
   pose?(q: Pose, t: number): void;
 }
 
-const ell = (g: Ctx, x: number, y: number, rx: number, ry: number, a = 0) => {
+export const ell = (g: Ctx, x: number, y: number, rx: number, ry: number, a = 0) => {
   g.beginPath();
   g.ellipse(x, y, rx, ry, a, 0, 7);
   g.fill();
 };
-const box = (g: Ctx, x: number, y: number, w: number, h: number, r: number) => {
+export const box = (g: Ctx, x: number, y: number, w: number, h: number, r: number) => {
   g.beginPath();
   g.roundRect(x, y, w, h, r);
   g.fill();
 };
-const fade = (g: Ctx, y0: number, y1: number, a: string, b: string) => {
+export const fade = (g: Ctx, y0: number, y1: number, a: string, b: string) => {
   const l = g.createLinearGradient(0, y0, 0, y1);
   l.addColorStop(0, a);
   l.addColorStop(1, b);
   return l;
 };
-const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** A short line over the game until she starts. */
 export function hint(g: Ctx, text: string, x: number, y: number) {
@@ -62,7 +63,7 @@ export function hint(g: Ctx, text: string, x: number, y: number) {
   g.textBaseline = "alphabetic";
 }
 
-function sky(g: Ctx, W: number, top: number, low: number, x: number) {
+export function sky(g: Ctx, W: number, top: number, low: number, x: number) {
   g.fillStyle = fade(g, top, low, "#7fc0ea", "#e2f2f6");
   g.fillRect(0, top, W, low - top);
   g.fillStyle = "rgba(255,255,255,.9)";
@@ -74,7 +75,7 @@ function sky(g: Ctx, W: number, top: number, low: number, x: number) {
     ell(g, cx + 11, cy - 11, 20, 15);
   }
 }
-function hills(g: Ctx, W: number, y: number, low: number, x: number, amp: number, col: string) {
+export function hills(g: Ctx, W: number, y: number, low: number, x: number, amp: number, col: string) {
   g.fillStyle = col;
   g.beginPath();
   g.moveTo(0, low);
@@ -82,7 +83,7 @@ function hills(g: Ctx, W: number, y: number, low: number, x: number, amp: number
   g.lineTo(W + 14, low);
   g.fill();
 }
-function tree(g: Ctx, x: number, y: number, s: number, seed: number) {
+export function tree(g: Ctx, x: number, y: number, s: number, seed: number) {
   g.fillStyle = "#7d5a3b";
   g.fillRect(x - 4 * s, y - 34 * s, 8 * s, 36 * s);
   const r = rng(seed);
@@ -267,7 +268,7 @@ export class Runner implements Play {
       q.run = 0;
     } else if (k === "dog") q.beak = 0.5;
     // Her shadow stays on whatever is below her.
-    const size = k === "dog" ? 0.43 : k === "cat" ? 0.47 : 0.5;
+    const size = k === "dog" ? 0.43 : k === "cat" ? 0.47 : k === "pony" ? 0.45 : 0.5;
     const f = Math.min(this.floor(), this.y + 400);
     q.y += (this.y - f) / size;
     g.save();
@@ -613,7 +614,7 @@ function bar(g: Ctx, W: number, k: number) {
   g.fillStyle = k < 0.2 ? "#ef6a4a" : "#ffd75a";
   box(g, 14, 10, Math.max(9, (W - 28) * k), 9, 4.5);
 }
-function hearts(g: Ctx, n: number) {
+export function hearts(g: Ctx, n: number) {
   for (let i = 0; i < 3; i++) {
     g.save();
     g.translate(24 + i * 25, 24);
