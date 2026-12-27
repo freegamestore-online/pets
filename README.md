@@ -1,14 +1,12 @@
-# template-game-canvas
+# Pets
 
-## Mobile viewport defaults
+Choose one pet and look after her in your kitchen: a dog, cat, rabbit, hamster, goldfish or budgie. Food, fresh water, cleaning, play, training and check-ups.
 
-The app starts at device width with page zoom restricted by the viewport meta tag
-and `touch-action: pan-x pan-y` in `web/src/index.css`. The root clips horizontal
-page overflow; vertical scrolling and explicit inner scrollers remain available.
-Keep layouts responsive at 320px and put wide tables/carousels in their own scroll
-containers. Maps and game canvases can handle their own gestures.
+Each home screen copy keeps one pet for good. `web/src/game/copy.ts` explains how the copies stay apart, and `web/vite.config.ts` makes one manifest per copy and animal.
 
-These defaults also apply when launched from the home screen. Browser or accessibility
-settings can override zoom restrictions. FGS compliance requires the viewport zoom
-restriction; provide game-level zoom controls for maps or images instead of removing
-it. Keep the app's text-size controls available.
+- `species.ts`: what each animal eats, learns, plays and fears
+- `sim.ts`: needs, illness, trust, coins and saving
+- `stage.ts`: the scene, input and what she's doing
+- `beast.ts`, `fish.ts`, `art.ts`: how the animals are drawn
+- `homes.ts`, `kitchen.ts`, `things.ts`: where they live and their things
+- `plays.ts`, `flight.ts`: the games

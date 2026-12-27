@@ -1,13 +1,36 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
+
+const look = { display: "standalone", background_color: "#161a13", theme_color: "#2f8f83", orientation: "any", min_viewport_width: 320 };
+const icons = (name: string) => [
+  { src: `/${name}.svg`, sizes: "any", type: "image/svg+xml", purpose: "any" },
+  { src: `/${name}-192.png`, sizes: "192x192", type: "image/png", purpose: "any maskable" },
+  { src: `/${name}-512.png`, sizes: "512x512", type: "image/png", purpose: "any maskable" },
+];
+
+/** One manifest per home screen copy and animal, so phones treat each copy as an app of its own. See src/game/copy.ts. */
+const copies = (): Plugin => ({
+  name: "pet-copies",
+  apply: "build",
+  generateBundle() {
+    const kinds: [string, string][] = [["", "Pet"], ["dog", "Dog"], ["cat", "Cat"], ["rabbit", "Rabbit"], ["hamster", "Hamster"], ["fish", "Goldfish"], ["budgie", "Budgie"]];
+    for (let n = 1; n <= 20; n++)
+      for (const [kind, label] of kinds) {
+        const scope = `/pet/${n}/`;
+        const source = JSON.stringify({ id: scope, name: `My ${label}`, short_name: `My ${label}`, description: `Look after your pet ${label === "Pet" ? "" : label.toLowerCase()}`.trim() + ".", start_url: kind ? `${scope}?pet=${kind}` : scope, scope, ...look, icons: icons(kind || "icon") });
+        this.emitFile({ type: "asset", fileName: `copies/${n}${kind && `-${kind}`}.webmanifest`, source });
+      }
+  },
+});
 
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    copies(),
     VitePWA({
       registerType: "autoUpdate",
       workbox: {
@@ -34,26 +57,14 @@ export default defineConfig({
           },
         ],
       },
-      // `min_viewport_width` is a FreeGameStore-specific compliance field
-      // (read by @freegamestore/compliance viewport-support check), not a
-      // standard PWA manifest member — vite-plugin-pwa's ManifestOptions
-      // type rejects it, so we widen the type to allow the extra key. The
-      // field passes through to the emitted manifest.webmanifest; browsers
-      // ignore unknown members.
+      // `min_viewport_width` is a FreeGameStore field, so the type is widened to let it through.
       manifest: {
         name: "Pets",
         short_name: "Pets",
-        description: "Pets — free forever",
+        description: "Choose a pet and look after her in your kitchen: feed her, change her water, play, train her and keep her well.",
         start_url: "/",
-        display: "standalone",
-        background_color: "#0f0f0f",
-        theme_color: "#2563eb",
-        orientation: "any",
-        min_viewport_width: 360,
-        icons: [
-          { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" },
-          { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
-        ],
+        ...look,
+        icons: icons("icon"),
       } as Record<string, unknown>,
     }),
   ],
