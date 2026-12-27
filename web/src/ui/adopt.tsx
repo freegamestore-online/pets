@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { BREEDS, breedOf, choices, type Style } from "../game/breeds";
 import { atHome } from "../game/copy";
-import type { Pet } from "../game/sim";
+import type { Own, Pet } from "../game/sim";
 import { type Kind, KINDS, SPECIES } from "../game/species";
 import type { Stage } from "../game/stage";
 import { voice } from "../game/voice";
@@ -31,7 +31,7 @@ export function Adopt({ stage, pet, more }: { stage: Stage; pet: Pet; more: () =
             </button>
           ))}
         </div>
-        <p className="text-center text-[13px] font-medium leading-tight text-muted">One pet for each icon. Choose well. Your pet stays with you.</p>
+        <p className="text-center text-[13px] font-medium leading-tight text-muted">One kind of pet for each icon. Choose well. Your pet stays with you.</p>
         <div className="flex gap-1.5">
           {!atHome() && <Btn className="grid place-items-center" aria-label="Add her to your home screen" onClick={more}><Icon name="home" /></Btn>}
           <Btn look="main" className="flex-1 text-[16px]" onClick={() => setStep(1)}>Choose the {sp.one}</Btn>
@@ -53,25 +53,48 @@ export function Adopt({ stage, pet, more }: { stage: Stage; pet: Pet; more: () =
         </div>
       </div>
     );
-  return <Looks stage={stage} pet={pet} name={name ?? sp.name} setName={setName} back={again ? undefined : () => setStep(1)} />;
+  return (
+    <Looks
+      kind={pet.kind}
+      breed={pet.breed}
+      look={pet}
+      dress={(o) => stage.dress(pet.kind, o)}
+      name={name ?? sp.name}
+      setName={setName}
+      back={again ? undefined : () => setStep(1)}
+      done={() => { stage.audio.wake(); stage.adopt(name ?? sp.name); }}
+    />
+  );
 }
 
-function Looks({ stage, pet, name, setName, back }: { stage: Stage; pet: Pet; name: string; setName: (s: string) => void; back?: () => void }) {
-  const list = choices(pet.kind, pet.breed, pet.colour);
+interface LooksProps {
+  kind: Kind;
+  breed: string;
+  look: Pick<Own, "colour" | "style">;
+  dress: (o: { colour?: string; style?: Partial<Style> }) => void;
+  name: string;
+  setName: (s: string) => void;
+  back?: () => void;
+  backLabel?: string;
+  done: () => void;
+}
+/** Her colour, her other looks and her name. */
+export function Looks({ kind, breed, look, dress, name, setName, back, backLabel = "Back", done }: LooksProps) {
+  const list = choices(kind, breed, look.colour);
   const [tab, setTab] = useState<"colour" | keyof Style>("colour");
   const at = list.find((c) => c.key === tab);
-  const tabs = [{ key: "colour" as const, label: "Colour" }, ...list];
+  const tabs = [{ key: "colour" as const, label: "Color" }, ...list];
   return (
-    <form className="mx-auto grid w-full max-w-[420px] grid-cols-[minmax(0,1fr)] gap-1.5" onSubmit={(e) => { e.preventDefault(); stage.audio.wake(); stage.adopt(name); }}>
+    <form className="mx-auto grid w-full max-w-[420px] grid-cols-[minmax(0,1fr)] gap-1.5" onSubmit={(e) => { e.preventDefault(); done(); }}>
       <div className="flex gap-0.5 rounded-xl bg-panel p-0.5 landscape:grid landscape:grid-cols-3" role="group" aria-label="What to change">
         {tabs.map((t) => (
           <button key={t.key} type="button" aria-pressed={(at?.key ?? "colour") === t.key} onClick={() => setTab(t.key)} className={`min-h-[44px] min-w-0 flex-1 rounded-lg text-[13px] font-bold leading-tight ${(at?.key ?? "colour") === t.key ? "bg-paper text-ink" : "text-muted"}`}>{t.label}</button>
         ))}
       </div>
-      {at ? <Options key={at.key} label={at.label} list={at.list} value={pet.style[at.key]} pick={(id) => stage.dress(pet.kind, { style: { [at.key]: id } })} /> : (
-        <div className="flex gap-1" role="group" aria-label="Her colour">
-          {breedOf(pet.kind, pet.breed).coats.map((c) => (
-            <button key={c.id} type="button" aria-label={c.name} aria-pressed={pet.colour === c.id} onClick={() => stage.dress(pet.kind, { colour: c.id })} className={`grid h-[44px] flex-1 place-items-center ${box(pet.colour === c.id)}`}>
+      {at ? <Options key={at.key} label={at.label} list={at.list} value={look.style[at.key]} pick={(id) => dress({ style: { [at.key]: id } })} /> : (
+        <div className="flex gap-1" role="group" aria-label="Her color">
+          {breedOf(kind, breed).coats.map((c) => (
+            <button key={c.id} type="button" aria-label={c.name} aria-pressed={look.colour === c.id} onClick={() => dress({ colour: c.id })} className={`grid h-[44px] flex-1 place-items-center ${box(look.colour === c.id)}`}>
               {/* dynamic: her colours */}
               <span className="h-6 w-6 rounded-full border border-line" style={{ background: `linear-gradient(${c.dot[0]} 46%, ${c.dot[1]} 50%)` }} />
             </button>
@@ -83,7 +106,7 @@ function Looks({ stage, pet, name, setName, back }: { stage: Stage; pet: Pet; na
         <input value={name} maxLength={12} onChange={(e) => setName(e.target.value)} className="h-[44px] min-w-0 flex-1 select-text rounded-xl border border-line bg-panel px-3 text-[16px]" />
       </label>
       <div className="flex gap-1.5">
-        {back && <Btn onClick={back}>Back</Btn>}
+        {back && <Btn onClick={back}>{backLabel}</Btn>}
         <button type="submit" className="min-h-[44px] flex-1 rounded-xl bg-accent text-[16px] font-bold text-paper">Bring her home</button>
       </div>
     </form>

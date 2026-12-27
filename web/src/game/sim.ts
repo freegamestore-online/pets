@@ -19,6 +19,26 @@ export interface Ill {
   wait: number; // days until the next dose may be given
 }
 
+/** What belongs to one pet alone. The bowls, the home, bedtime and the coins are shared by all who live together. */
+export interface Own {
+  id: number; // stays hers for life, so she keeps her place in the home
+  name: string;
+  colour: string;
+  style: Style;
+  cared: number;
+  age: number;
+  fun: number;
+  health: number;
+  ill: Ill | null;
+  bond: number;
+  tricks: Record<string, number>;
+  word: string;
+  trial?: boolean; // she's only being looked at, and doesn't live here yet
+}
+const OWN = ["trial", "id", "name", "colour", "style", "cared", "age", "fun", "health", "ill", "bond", "tricks", "word"] as const;
+/** As many of one kind and breed as can live in one copy of the game. */
+export const MOST = 3;
+
 export interface Past {
   name: string;
   kind: Kind;
@@ -28,39 +48,29 @@ export interface Past {
   tricks: number;
 }
 
-export interface Pet {
+export interface Pet extends Own {
   v: 1;
   kind: Kind;
   adopted: boolean; // once true, her kind never changes
-  name: string;
   breed: string; // "" is a plain one, as every pet was before breeds came
-  style: Style;
-  colour: string;
-  cared: number; // the day her breed's own job was last done
-  age: number;
   clock: number;
   food: number;
   water: number;
-  fun: number;
   clean: number;
   rest: number;
-  health: number;
-  ill: Ill | null;
   asleep: boolean;
   lights: boolean;
   alive: boolean;
   cause: string;
   coins: number;
-  bond: number;
-  tricks: Record<string, number>;
   owned: string[];
   wall: string;
   lastFood: string;
   same: number;
-  word: string;
   seen: number;
   best: Record<string, number>; // per game
   past: Past[];
+  mates: Own[]; // the others who live with her; the pet's own fields are those of the one being looked after now
 }
 
 /** A new pet. After a loss it's always the same kind of animal, because this copy is hers for good. */
@@ -100,8 +110,63 @@ export function fresh(old?: Pet, kind: Kind = old?.kind ?? "dog"): Pet {
     seen: Date.now(),
     best: old?.best ?? {},
     past: old?.past ?? [],
+    id: 0,
+    mates: [],
   };
 }
+
+/** Puts one of her mates in the lead, and her in the mate's place. Doing it again puts them back. */
+export function swap(p: Pet, i: number) {
+  const m = p.mates[i];
+  if (!m) return;
+  for (const k of OWN) {
+    const mine = p[k];
+    (p as unknown as Record<string, unknown>)[k] = m[k];
+    (m as unknown as Record<string, unknown>)[k] = mine;
+  }
+}
+/** Does something for each pet that lives here, each in the lead in turn. */
+export function each(p: Pet, f: (i: number) => void) {
+  f(-1);
+  for (let i = 0; i < p.mates.length; i++) {
+    swap(p, i);
+    f(i);
+    swap(p, i);
+  }
+}
+export const count = (p: Pet) => 1 + p.mates.length;
+/** Everyone's names: "Kiwi", "Kiwi and Pip", "Kiwi, Pip and Bo". Always in the order they moved in. */
+export const everyone = (p: Pet) => [p as Own, ...p.mates].filter((m) => !m.trial).sort((a, b) => a.id - b.id);
+export const newcomer = (p: Pet) => p.mates.find((m) => m.trial);
+export const names = (p: Pet) => {
+  const all = everyone(p).map((m) => m.name);
+  return all.length < 2 ? all[0]! : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
+};
+
+/** Another of the same kind and breed moves in. */
+export function befriend(p: Pet, o: { name: string; colour: string; style: Style }): boolean {
+  if (!p.adopted || !p.alive || count(p) >= MOST) return false;
+  const id = Math.max(...everyone(p).map((m) => m.id)) + 1;
+  p.mates.push({ id, name: o.name, colour: o.colour, style: { ...o.style }, cared: -1, age: 0, fun: 70, health: 100, ill: null, bond: 0, tricks: {}, word: "hello" });
+  p.food = Math.min(p.food, 70);
+  p.water = Math.min(p.water, 70);
+  return true;
+}
+/** After a loss, the one who has lived here longest among those who are left. */
+export function nextMate(p: Pet): boolean {
+  if (!p.mates.length) return false;
+  p.mates.sort((a, b) => a.id - b.id);
+  const m = p.mates.shift()!;
+  for (const k of OWN) (p as unknown as Record<string, unknown>)[k] = m[k];
+  p.alive = true;
+  p.cause = "";
+  p.asleep = isNight(p);
+  p.lights = !p.asleep;
+  return true;
+}
+
+/** How much living with others of their kind cheers them. Dogs, birds, rabbits and the like are never bored so fast. */
+const COMPANY: Record<Kind, number> = { dog: 0.75, cat: 1, rabbit: 0.65, hamster: 1.15, guinea: 0.6, fish: 0.75, tortoise: 1.1, budgie: 0.65, parrot: 0.7, pony: 0.65 };
 
 const clamp = (v: number) => Math.max(0, Math.min(100, v));
 export const isNight = (p: Pet) => p.clock > NIGHT || p.clock < MORNING;
@@ -123,54 +188,73 @@ export function catchIll(p: Pet, kind: IllKind) {
   if (!p.ill && p.alive) p.ill = { kind, doses: 0, wait: 0 };
 }
 
-/** Move her life on by `days`. `away` is when the game is closed: she puts herself to bed. */
+/** Move their lives on by `days`. `away` is when the game is closed: they put themselves to bed. */
 export function live(p: Pet, days: number, away = false, rnd: () => number = Math.random) {
   if (!p.adopted || !p.alive) return;
   let left = days;
   while (left > 0 && p.alive) {
     const d = Math.min(left, 0.01);
     left -= d;
-    p.age += d;
-    p.clock = (p.clock + d) % 1;
-    const night = isNight(p);
-    if (away) {
-      p.asleep = night;
-      p.lights = !night;
-    } else if (p.asleep && !night && p.rest > 60) {
-      p.asleep = false;
-      p.lights = true;
-    } else if (!p.asleep && p.rest <= 4) p.asleep = true;
-    const slow = p.asleep ? 0.45 : 1;
-    const more = breedOf(p.kind, p.breed).need ?? {};
-    const toys = 1 - 0.09 * SPECIES[p.kind].toys.filter((o) => p.owned.includes(o.id)).length;
-    p.food = clamp(p.food - DROP.food * (more.food ?? 1) * d * slow);
-    p.water = clamp(p.water - DROP.water * (more.water ?? 1) * d * slow);
-    p.clean = clamp(p.clean - DROP.clean * (more.clean ?? 1) * d * slow);
-    p.fun = clamp(p.fun - DROP.fun * (more.fun ?? 1) * d * toys * (p.asleep ? 0.15 : 1));
-    // Sleeping with the light on is poor sleep.
-    p.rest = clamp(p.rest + (p.asleep ? (p.lights ? 150 : 260) : -DROP.rest * (more.rest ?? 1)) * d);
-
-    let harm = 0;
-    for (const n of NEEDS) harm += HARM[n] * Math.max(0, (30 - p[n]) / 30);
-    if (p.ill) {
-      p.ill.wait = Math.max(0, p.ill.wait - d);
-      if (p.ill.doses === 0 || p.ill.wait <= 0) harm += 18;
+    home(p, d, away);
+    self(p, d, rnd);
+    for (let i = 0; i < p.mates.length && p.alive; i++) {
+      swap(p, i);
+      self(p, d, rnd);
+      // One who dies stays in the lead, so that she is the one who is said goodbye to.
+      if (p.alive) swap(p, i);
     }
-    if (harm > 0.5) p.health = clamp(p.health - harm * d);
-    else p.health = clamp(p.health + 42 * d);
-
-    if (!p.ill) {
-      const r = rnd();
-      if (p.health < 50) {
-        if (r < 9 * d) catchIll(p, "weak");
-      } else if (p.clean < 22) {
-        if (r < 1.6 * d) catchIll(p, "cold");
-      } else if (p.water < 12) {
-        if (r < 1.4 * d) catchIll(p, "tummy");
-      }
-    }
-    if (p.health <= 0) die(p);
   }
+}
+
+/** What they share: bowls, bedding, light and sleep. More mouths empty the bowls faster. */
+function home(p: Pet, d: number, away: boolean) {
+  p.clock = (p.clock + d) % 1;
+  const night = isNight(p);
+  if (away) {
+    p.asleep = night;
+    p.lights = !night;
+  } else if (p.asleep && !night && p.rest > 60) {
+    p.asleep = false;
+    p.lights = true;
+  } else if (!p.asleep && p.rest <= 4) p.asleep = true;
+  const slow = p.asleep ? 0.45 : 1;
+  const more = breedOf(p.kind, p.breed).need ?? {};
+  const n = p.mates.length;
+  p.food = clamp(p.food - DROP.food * (more.food ?? 1) * (1 + n * 0.35) * d * slow);
+  p.water = clamp(p.water - DROP.water * (more.water ?? 1) * (1 + n * 0.35) * d * slow);
+  p.clean = clamp(p.clean - DROP.clean * (more.clean ?? 1) * (1 + n * 0.5) * d * slow);
+  // Sleeping with the light on is poor sleep.
+  p.rest = clamp(p.rest + (p.asleep ? (p.lights ? 150 : 260) : -DROP.rest * (more.rest ?? 1)) * d);
+}
+
+/** What each has for herself: age, fun, health and illness. */
+function self(p: Pet, d: number, rnd: () => number) {
+  p.age += d;
+  const more = breedOf(p.kind, p.breed).need ?? {};
+  const toys = 1 - 0.09 * SPECIES[p.kind].toys.filter((o) => p.owned.includes(o.id)).length;
+  const company = p.mates.length ? COMPANY[p.kind] : 1;
+  p.fun = clamp(p.fun - DROP.fun * (more.fun ?? 1) * d * toys * company * (p.asleep ? 0.15 : 1));
+
+  let harm = 0;
+  for (const n of NEEDS) harm += HARM[n] * Math.max(0, (30 - p[n]) / 30);
+  if (p.ill) {
+    p.ill.wait = Math.max(0, p.ill.wait - d);
+    if (p.ill.doses === 0 || p.ill.wait <= 0) harm += 18;
+  }
+  if (harm > 0.5) p.health = clamp(p.health - harm * d);
+  else p.health = clamp(p.health + 42 * d);
+
+  if (!p.ill) {
+    const r = rnd();
+    if (p.health < 50) {
+      if (r < 9 * d) catchIll(p, "weak");
+    } else if (p.clean < 22) {
+      if (r < 1.6 * d) catchIll(p, "cold");
+    } else if (p.water < 12) {
+      if (r < 1.4 * d) catchIll(p, "tummy");
+    }
+  }
+  if (p.health <= 0) die(p);
 }
 
 function die(p: Pet) {
@@ -203,9 +287,11 @@ export function feed(p: Pet, f: Food): string {
   p.lastFood = f.id;
   const bored = p.same >= 2;
   p.food = clamp(p.food + f.fill * (bored ? 0.7 : 1));
-  p.fun = clamp(p.fun + (bored ? 0 : f.joy));
+  each(p, () => {
+    p.fun = clamp(p.fun + (bored ? 0 : f.joy));
+    love(p, bored ? 0.5 : 2);
+  });
   p.clean = clamp(p.clean - 3);
-  love(p, bored ? 0.5 : 2);
   p.coins += 1;
   return bored ? `${f.name} again? She'd like a change.` : treat ? `${f.name}! Her favourite.` : p.kind === "fish" ? "Gulp, gulp." : "Yum, yum.";
 }
@@ -214,14 +300,14 @@ export function pour(p: Pet, level: number) {
   const gain = p.water < 70;
   p.water = clamp(Math.min(1, level / 0.7) * 100);
   if (gain) {
-    love(p, 2);
+    each(p, () => love(p, 2));
     p.coins += 1;
   }
 }
 
 export function scrub(p: Pet) {
   if (p.clean < 85) {
-    love(p, 2);
+    each(p, () => love(p, 2));
     p.coins += 2;
   }
   p.clean = 100;
@@ -303,9 +389,10 @@ export function buy(p: Pet, it: Item): boolean {
 }
 
 export function save(p: Pet) {
+  if (p.trial) return;
   p.seen = Date.now();
   try {
-    localStorage.setItem(saveKey(), JSON.stringify(p));
+    localStorage.setItem(saveKey(), JSON.stringify({ ...p, mates: p.mates.filter((m) => !m.trial) }));
   } catch {
     // Private windows can refuse storage; the game still works until it's closed.
   }
@@ -314,24 +401,34 @@ export function save(p: Pet) {
 export function load(): Pet {
   try {
     const p = JSON.parse(localStorage.getItem(saveKey()) ?? "null") as Pet | null;
-    if (p?.v === 1 && p.kind in SPECIES) return { ...fresh(undefined, p.kind), ...p, breed: p.breed ?? breedFor(p.kind, p.colour), style: { ...PLAIN, ...p.style } };
+    if (p?.v === 1 && p.kind in SPECIES) return { ...fresh(undefined, p.kind), ...p, breed: p.breed ?? breedFor(p.kind, p.colour), style: { ...PLAIN, ...p.style }, mates: Array.isArray(p.mates) ? p.mates.slice(0, MOST - 1) : [] };
   } catch {
     // Fall through to choosing a pet.
   }
   return fresh();
 }
 
-/** The most pressing thing to tell the player, if anything. */
+/** The most pressing thing to tell the player, if anything. With several, the one in most trouble is named. */
 export function plea(p: Pet): string {
   if (!p.alive) return "";
   const sp = SPECIES[p.kind];
-  if (p.ill && p.ill.wait <= 0) return `${p.name} is ill. She needs medicine.`;
-  if (p.health < 30) return `${p.name} is very weak.`;
-  if (p.water < 25) return sp.water.low;
-  if (p.food < 25) return `${p.name} is hungry.`;
+  let say = "";
+  each(p, () => {
+    if (!say && p.ill && p.ill.wait <= 0) say = `${p.name} is ill. She needs medicine.`;
+  });
+  each(p, () => {
+    if (!say && p.health < 30) say = `${p.name} is very weak.`;
+  });
+  if (say) return say;
+  const some = p.mates.length > 0;
+  const are = `${names(p)} ${some ? "are" : "is"}`;
+  if (p.water < 25) return some ? `${are} thirsty.` : sp.water.low;
+  if (p.food < 25) return `${are} hungry.`;
   if (p.clean < 25) return sp.clean.low;
-  if (!p.asleep && isNight(p)) return "It's late. Turn the light off so she can sleep.";
-  if (!p.asleep && p.rest < 18) return `${p.name} is tired.`;
-  if (!p.asleep && p.fun < 25) return `${p.name} ${sp.bored}.`;
-  return "";
+  if (!p.asleep && isNight(p)) return `It's late. Turn the light off so ${some ? "they" : "she"} can sleep.`;
+  if (!p.asleep && p.rest < 18) return `${are} tired.`;
+  each(p, () => {
+    if (!say && !p.asleep && p.fun < 25) say = `${p.name} ${sp.bored}.`;
+  });
+  return say;
 }

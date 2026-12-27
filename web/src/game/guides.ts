@@ -6,6 +6,7 @@
  * Checked in December 2026 against PDSA, RSPCA, Blue Cross, Cats Protection, Wood Green, World Horse Welfare,
  * SPCA New Zealand, RSPCA Australia and the Royal Veterinary College. See SOURCES.
  */
+import { friendLines } from "./friends";
 import { freeLines } from "./free";
 import type { Kind } from "./kinds";
 
@@ -130,7 +131,8 @@ export const PRETEND = "The medicine in this game is just pretend. Only a vet kn
 
 /** How to play, by heading. */
 export const RULES: [string, string][] = [
-  ["Your pet", "Choose one pet and take good care of it. It needs you every day."],
+  ["Your pet", "Choose a pet and take good care of it. It needs you every day."],
+  ["Friends", "Two or three of the same pet can live together. You look after them all."],
   ["Guide", "Tap the book. It tells you how to care for a real pet."],
   ["Food and water", "Give food, and change the water. Hold the button to fill, and let go in the green part."],
   ["Clean", "Rub the mess away with your finger."],
@@ -153,4 +155,4 @@ export const tipFor = (kind: Kind, topic: Topic, turn: number) => {
 export const quickTips = (kind: Kind) => TOPICS.map((t) => pageOf(kind, t.id)[0]!);
 
 /** The lines on one page of an animal's guide. */
-export const pageOf = (kind: Kind, topic: Topic) => (topic === "touch" ? freeLines(kind) : GUIDES[kind][topic]);
+export const pageOf = (kind: Kind, topic: Topic) => (topic === "touch" ? freeLines(kind) : topic === "home" ? [...GUIDES[kind].home, ...friendLines(kind)] : GUIDES[kind][topic]);
