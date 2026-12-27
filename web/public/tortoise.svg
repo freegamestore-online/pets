@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<rect width="512" height="512" fill="#f3b75a"/>
+<path fill="#7a5a2c" d="M18 380C24 200 130 84 256 84C382 84 488 200 494 380Z"/>
+<path fill="#b08a45" d="M48 366C56 212 146 112 256 112C366 112 456 212 464 366Z"/>
+<path fill="#6d5128" d="M188 138L324 138L352 228L160 228Z"/>
+<path fill="#d1aa5c" d="M204 154L308 154L330 214L182 214Z"/>
+<path fill="#6d5128" d="M84 238L146 238L122 350L58 350Z"/>
+<path fill="#6d5128" d="M428 238L366 238L390 350L454 350Z"/>
+<path fill="#8a6432" d="M10 372C100 336 412 336 502 372L496 414C400 386 112 386 16 414Z"/>
+<ellipse cx="90" cy="456" rx="62" ry="50" fill="#92a052"/>
+<ellipse cx="422" cy="456" rx="62" ry="50" fill="#92a052"/>
+<ellipse cx="256" cy="344" rx="122" ry="112" fill="#aebb68"/>
+<ellipse cx="256" cy="390" rx="92" ry="60" fill="#c5cf86"/>
+<ellipse cx="200" cy="324" rx="26" ry="30" fill="#1b150e"/>
+<ellipse cx="312" cy="324" rx="26" ry="30" fill="#1b150e"/>
+<ellipse cx="209" cy="312" rx="9" ry="10" fill="#ffffff"/>
+<ellipse cx="321" cy="312" rx="9" ry="10" fill="#ffffff"/>
+<ellipse cx="240" cy="366" rx="5" ry="6" fill="#5a6330"/>
+<ellipse cx="272" cy="366" rx="5" ry="6" fill="#5a6330"/>
+<path fill="#5a6330" d="M196 390C220 420 292 420 316 390L322 397C296 434 216 434 190 397Z"/>
+</svg>

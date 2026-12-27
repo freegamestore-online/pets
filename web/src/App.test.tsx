@@ -150,3 +150,37 @@ it("says goodbye after she was forgotten, then welcomes one of the same kind", a
   await run(1);
   expect(pet()).toMatchObject({ kind: "cat", adopted: true, alive: true, past: [{ name: "Pip" }] });
 });
+
+it("opens the care guide before and after you choose", async () => {
+  await show();
+  await press("Tortoise");
+  await press("Guide");
+  expect(box.textContent).toContain("Tortoise care guide");
+  await press("Health");
+  expect(box.textContent).toContain("ring a vet");
+  await press("Close");
+  await adopt("Tortoise");
+  await press("Guide");
+  expect(box.textContent).toContain("Never feed her");
+});
+
+it("follows care with a fact about the real animal", async () => {
+  await show();
+  await adopt("Guinea pig");
+  await press("Food");
+  await press(SPECIES.guinea.foods[1]!.name);
+  await run(8);
+  expect(box.textContent).toContain("Caring for a real guinea pig");
+  await press("Caring for a real");
+  expect(box.textContent).toContain("Guinea pig care guide");
+});
+
+it("carries on with a pet from the six-pet version", async () => {
+  const old = { ...fresh(), adopted: true, kind: "cat", name: "Luna", colour: "ginger", coins: 7, seen: Date.now() } as Pet;
+  localStorage.setItem("pets-copy-1", JSON.stringify(old));
+  localStorage.setItem("pets-taken", "1");
+  await show("/pet/1/", true);
+  await run(2);
+  expect(pet("pets-copy-1")).toMatchObject({ kind: "cat", name: "Luna", colour: "ginger", coins: 7, adopted: true });
+  expect(box.textContent).not.toContain("Choose the");
+});

@@ -1,10 +1,12 @@
 import { GameShell, GameTopbar, useSound } from "@freegamestore/games";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { atHome, dressPage, watch } from "./game/copy";
+import type { Topic } from "./game/guides";
 import * as S from "./game/sim";
 import { type Kind, KINDS, SPECIES } from "./game/species";
 import { type Snap, Stage } from "./game/stage";
 import { Bar, Btn, Icon, type IconName } from "./ui/bits";
+import { GuideSheet } from "./ui/guide";
 import { CheckSheet, FoodSheet, More, MoreSheet, PlaySheet, ShopSheet, TrainSheet } from "./ui/sheets";
 
 type Open = "food" | "play" | "train" | "check" | "shop" | "more" | null;
@@ -12,7 +14,8 @@ const SHEETS = { food: FoodSheet, play: PlaySheet, train: TrainSheet, check: Che
 
 const Rules = ({ pet }: { pet: S.Pet }) => (
   <div className="grid gap-3 text-[16px] leading-snug">
-    <p>Choose one pet. She's yours for good, she lives in your kitchen, and she needs you every day.</p>
+    <p>Choose one pet. She's yours for good, she lives in your kitchen, and she needs you every day. A pony lives in her stable.</p>
+    <p><b>Care guide:</b> tap the book to learn how to look after a real one.</p>
     <p><b>Food and water:</b> feed her different foods and change her water. Hold to fill, and let go in the green band.</p>
     <p><b>Clean:</b> rub the mess away with your finger.</p>
     <p><b>Play:</b> every animal has three games of her own. You can also just stroke her.</p>
@@ -58,6 +61,7 @@ function Kitchen({ stage, s }: { stage: Stage; s: Snap }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { muted } = useSound();
   const [open, setOpen] = useState<Open>(null);
+  const [page, setPage] = useState<Topic | null>(null);
   const p = s.pet;
 
   useEffect(() => stage.attach(canvas.current!), [stage]);
@@ -65,7 +69,10 @@ function Kitchen({ stage, s }: { stage: Stage; s: Snap }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const at = e.target as HTMLElement;
-      if (e.key === "Escape" && e.type === "keydown") setOpen(null);
+      if (e.key === "Escape" && e.type === "keydown") {
+        setOpen(null);
+        setPage(null);
+      }
       if (e.key !== " " || e.repeat || /INPUT|BUTTON|A/.test(at.tagName)) return;
       e.preventDefault();
       stage.space(e.type === "keydown");
@@ -80,12 +87,18 @@ function Kitchen({ stage, s }: { stage: Stage; s: Snap }) {
 
   const free = p.adopted && p.alive && s.mode === "home";
   const Panel = open && (free || open === "more") ? SHEETS[open] : null;
-  const words = s.toast || (free && !open ? s.plea : "");
+  const guide = (topic: Topic) => {
+    stage.hideTip();
+    setOpen(null);
+    setPage(topic);
+  };
+  const words = s.toast || (free && !open && !page && !s.tip ? s.plea : "");
   const sp = SPECIES[p.kind];
+  const where = p.kind === "pony" ? "in her stable" : "in the kitchen";
   return (
     <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-paper text-ink landscape:flex-row">
       <div className="relative min-h-0 min-w-0 flex-1">
-        <canvas ref={canvas} className="absolute inset-0 h-full w-full touch-none" role="img" aria-label={p.adopted ? `${p.name}, your ${sp.one}, in the kitchen` : `A ${sp.one} in the kitchen`} />
+        <canvas ref={canvas} className="absolute inset-0 h-full w-full touch-none" role="img" aria-label={p.adopted ? `${p.name}, your ${sp.one}, ${where}` : `A ${sp.one} ${where}`} />
         <div className="pointer-events-none absolute inset-x-2 top-2 flex justify-center" aria-live="polite">
           {s.hazard ? (
             <Btn look="main" className="pointer-events-auto !bg-danger shadow-lg" onClick={() => stage.fixHazard()}>
@@ -93,12 +106,24 @@ function Kitchen({ stage, s }: { stage: Stage; s: Snap }) {
             </Btn>
           ) : words ? (
             <p className="max-w-[340px] rounded-2xl border border-line bg-paper px-4 py-2 text-center text-[15px] font-semibold leading-tight shadow-lg">{words}</p>
+          ) : s.tip && !open && !page ? (
+            <button type="button" onClick={() => guide(s.tip!.topic)} className="pointer-events-auto flex min-h-[44px] max-w-[340px] items-center gap-2.5 rounded-2xl border-2 border-accent bg-paper px-3 py-2 text-left text-[15px] font-semibold leading-tight shadow-lg">
+              <span className="shrink-0 text-accent"><Icon name="book" /></span>
+              <span><span className="block text-[13px] font-bold text-accent">Caring for a real {sp.one}</span>{s.tip.text}</span>
+            </button>
           ) : null}
         </div>
+        {(free || !p.adopted) && !open && !page && !s.hazard && (
+          <button type="button" onClick={() => guide("food")} className="absolute bottom-2 right-2 flex min-h-[44px] items-center gap-1.5 rounded-full border border-line bg-paper px-3 text-[14px] font-bold shadow-md">
+            <Icon name="book" size={20} />
+            Guide
+          </button>
+        )}
       </div>
-      <div className={`flex shrink-0 flex-col justify-center border-t border-line bg-paper p-2 ${p.adopted ? "h-[156px]" : "h-[192px]"} landscape:h-auto landscape:w-[236px] landscape:border-l landscape:border-t-0`}>
+      <div className={`flex shrink-0 flex-col justify-center border-t border-line bg-paper p-2 ${p.adopted ? "h-[156px]" : p.past.length ? "h-[176px]" : "h-[216px]"} landscape:h-auto landscape:w-[236px] landscape:border-l landscape:border-t-0`}>
         {!p.adopted ? <Adopt key={p.past.length} stage={stage} pet={p} more={() => setOpen("more")} /> : !p.alive ? <Farewell stage={stage} pet={p} more={() => setOpen("more")} /> : s.mode === "home" ? <Care stage={stage} pet={p} open={setOpen} /> : <Task stage={stage} s={s} />}
       </div>
+      {page && <GuideSheet kind={p.kind} start={page} onClose={() => setPage(null)} />}
       {Panel && <Panel stage={stage} pet={p} onClose={() => setOpen(null)} />}
     </div>
   );
@@ -138,11 +163,11 @@ function Adopt({ stage, pet, more }: { stage: Stage; pet: S.Pet; more: () => voi
   if (step === 0)
     return (
       <div className="mx-auto grid w-full max-w-[420px] gap-1.5">
-        <div className="grid grid-cols-3 gap-1.5 landscape:grid-cols-2" role="group" aria-label="Choose your pet">
+        <div className="grid grid-cols-5 gap-1 landscape:grid-cols-3" role="group" aria-label="Choose your pet">
           {KINDS.map((k: Kind) => (
-            <button key={k} type="button" aria-pressed={pet.kind === k} onClick={() => stage.dress(k, SPECIES[k].coats[0]!.id)} className={`flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 rounded-xl border-2 bg-panel px-1 text-[14px] font-bold ${pet.kind === k ? "border-accent" : "border-line"}`}>
-              <img src={`/${k}.svg`} alt="" width="30" height="30" className="rounded-lg" />
-              {SPECIES[k].label}
+            <button key={k} type="button" aria-label={SPECIES[k].label} aria-pressed={pet.kind === k} onClick={() => stage.dress(k, SPECIES[k].coats[0]!.id)} className={`flex min-h-[54px] min-w-0 flex-col items-center justify-center rounded-xl border-2 bg-panel text-[12px] font-bold leading-tight landscape:min-h-[44px] ${pet.kind === k ? "border-accent" : "border-line"}`}>
+              <img src={`/${k}.svg`} alt="" width="32" height="32" className="rounded-lg" />
+              <span className="landscape:sr-only">{k === "guinea" ? "Guinea" : SPECIES[k].label}</span>
             </button>
           ))}
         </div>

@@ -16,7 +16,7 @@ const copies = (): Plugin => ({
   name: "pet-copies",
   apply: "build",
   generateBundle() {
-    const kinds: [string, string][] = [["", "Pet"], ["dog", "Dog"], ["cat", "Cat"], ["rabbit", "Rabbit"], ["hamster", "Hamster"], ["fish", "Goldfish"], ["budgie", "Budgie"]];
+    const kinds: [string, string][] = [["", "Pet"], ["dog", "Dog"], ["cat", "Cat"], ["rabbit", "Rabbit"], ["hamster", "Hamster"], ["fish", "Goldfish"], ["budgie", "Budgie"], ["guinea", "Guinea pig"], ["tortoise", "Tortoise"], ["parrot", "Parrot"], ["pony", "Pony"]];
     for (let n = 1; n <= 20; n++)
       for (const [kind, label] of kinds) {
         const scope = `/pet/${n}/`;
@@ -62,7 +62,7 @@ export default defineConfig({
       manifest: {
         name: "Pets",
         short_name: "Pets",
-        description: "Choose a pet and look after her in your kitchen: feed her, change her water, play, train her and keep her well.",
+        description: "Choose one of ten pets and learn to look after her: feed her, change her water, play, train her and keep her well.",
         start_url: "/",
         display: "standalone",
         orientation: "any",
