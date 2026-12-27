@@ -18,7 +18,7 @@ export const DENS: Record<Kind, Den> = {
   rabbit: { counter: -62, floor: 62, roam: 48, cupY: 158, clean: { x: 0, y: 96, z: 1.16 }, ...beast("rabbit", 0.94, 116, 122) },
   hamster: { counter: 66, roam: 48, cupY: 154, clean: { x: 0, y: 66, z: 1.18 }, ...beast("hamster", 1.18, 98, 96) },
   fish: { counter: 66, y: 0, size: 0.7, roam: 52, top: 40, foodX: -34, waterX: 40, eatX: -30, cupY: 150, clean: { x: 0, y: 0, z: 1.08 } },
-  budgie: { counter: 66, y: 0, size: 1, roam: 50, top: 150, foodX: -K.DISH, waterX: K.DISH, eatX: 2, cupY: 146, clean: { x: 0, y: 52, z: 1.22 } },
+  budgie: { counter: 66, y: 0, size: 0.6, roam: 70, top: 92, foodX: -K.DISH, waterX: K.DISH, eatX: -34, cupY: 146, clean: { x: 0, y: 52, z: 1.22 } },
   ...N.DENS2,
 };
 
@@ -603,16 +603,16 @@ export function drawCare(g: Ctx, p: Pet) {
 /** Some mess is on her: rub or brush it off her coat. The rest is around her. */
 export const onHer = (k: Kind) => k === "dog" || k === "cat" || k === "pony" || k === "tortoise";
 
-export function messAt(k: Kind, i: number): K.Mess {
+export function messAt(k: Kind, i: number, breed = "", grown = 1): K.Mess {
   if (k === "budgie" || k === "parrot") return K.messAt(i);
   const r = rng(i * 77 + 5);
-  const d = DENS[k];
+  const d = { ...DENS[k], size: DENS[k].size * grown };
   if (onHer(k)) {
     if (k === "tortoise") {
       const [x, y] = shellAt((i * 0.37) % 1, r() * 1.4 - 0.7);
       return { x: x * d.size, y: d.y + (y + r() * 34 - 12) * d.size, kind: i % 3, left: 1 };
     }
-    const [x, y] = bodyAt(k, ((i * 0.37) % 1) * 0.94, r() * 1.4 - 0.7);
+    const [x, y] = bodyAt(k, ((i * 0.37) % 1) * 0.94, r() * 1.4 - 0.7, breed);
     return { x: x * d.size, y: d.y + y * d.size + r() * 14 - 4, kind: i % 3, left: 1 };
   }
   if (k === "fish") return { x: -108 + ((i * 83) % 216) + r() * 12, y: -84 + ((i * 59) % 158) + r() * 12, kind: i % 3, left: 1 };
