@@ -1,6 +1,7 @@
 /** Everything the game reads aloud, and the name of each recording. */
 import { BREEDS } from "./breeds";
-import { BAD_FOOD, GUIDES, PRETEND, RULES, TOPICS } from "./guides";
+import { BAD_FOOD, GUIDES, pageOf, PRETEND, RULES, TOPICS } from "./guides";
+import { ENOUGH_TREATS, freeWords, TOO_DARK } from "./free";
 import { type IllKind, type Kind, KINDS } from "./kinds";
 import { illness, SPECIES } from "./species";
 
@@ -25,7 +26,8 @@ export function linesFor(kind: Kind): string[] {
   const g = GUIDES[kind];
   const sp = SPECIES[kind];
   const all = [
-    ...TOPICS.flatMap((t) => g[t.id]),
+    ...TOPICS.flatMap((t) => pageOf(kind, t.id)),
+    ...freeWords(kind),
     ...g.never,
     g.vet,
     ...sp.dangers.flatMap((d) => [d.call, d.fixed]),
@@ -34,5 +36,5 @@ export function linesFor(kind: Kind): string[] {
   ];
   return [...new Set(all)];
 }
-export const SHARED = [BAD_FOOD, PRETEND, ...ruleLines()];
+export const SHARED = [BAD_FOOD, PRETEND, ENOUGH_TREATS, TOO_DARK, ...ruleLines()];
 export const allLines = () => [...new Set([...SHARED, ...KINDS.flatMap(linesFor)])];

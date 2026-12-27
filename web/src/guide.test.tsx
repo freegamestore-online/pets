@@ -1,15 +1,15 @@
 import { expect, it } from "vitest";
-import { GUIDES, tipFor, TOPICS } from "./game/guides";
+import { GUIDES, pageOf, tipFor, TOPICS } from "./game/guides";
 import { KINDS, SPECIES } from "./game/species";
 
 it.each(KINDS)("has a full care guide for a %s", (kind) => {
   const g = GUIDES[kind];
   for (const { id } of TOPICS) {
-    expect(g[id].length).toBeGreaterThanOrEqual(2);
+    expect(pageOf(kind, id).length).toBeGreaterThanOrEqual(2);
     // Short enough for a child, and for the card over the scene.
-    for (const line of g[id]) expect(line.length).toBeLessThanOrEqual(96);
-    const seen = g[id].map((_, i) => tipFor(kind, id, i));
-    expect(new Set(seen).size).toBe(g[id].length);
+    for (const line of pageOf(kind, id)) expect(line.length).toBeLessThanOrEqual(96);
+    const seen = pageOf(kind, id).map((_, i) => tipFor(kind, id, i));
+    expect(new Set(seen).size).toBe(pageOf(kind, id).length);
   }
   expect(g.never.join(" ").length).toBeGreaterThan(20);
   expect(g.vet.length).toBeGreaterThan(10);

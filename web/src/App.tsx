@@ -1,3 +1,4 @@
+import { OutTask } from "./ui/outing";
 import { GameShell, GameTopbar, useSound } from "@freegamestore/games";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { dressPage, watch } from "./game/copy";
@@ -154,7 +155,7 @@ function Kitchen({ stage, s, startOver }: { stage: Stage; s: Snap; startOver: ()
         {!open && !page && !s.hazard && s.mode === "home" && <SoundOn className="absolute right-2 top-[60px]" />}
       </div>
       <div className={`flex shrink-0 flex-col justify-center border-t border-line bg-paper p-2 ${p.adopted ? "h-[156px]" : "h-[216px]"} landscape:h-auto landscape:w-[236px] landscape:border-l landscape:border-t-0`}>
-        {!p.adopted ? <Adopt key={p.past.length} stage={stage} pet={p} more={() => setOpen("more")} /> : !p.alive ? <Farewell stage={stage} pet={p} more={() => setOpen("more")} /> : s.mode === "home" ? <Care stage={stage} pet={p} open={setOpen} /> : <Task stage={stage} s={s} />}
+        {!p.adopted ? <Adopt key={p.past.length} stage={stage} pet={p} more={() => setOpen("more")} /> : !p.alive ? <Farewell stage={stage} pet={p} more={() => setOpen("more")} /> : s.mode === "home" ? <Care stage={stage} pet={p} open={setOpen} /> : s.out ? <OutTask stage={stage} s={s} /> : <Task stage={stage} s={s} />}
       </div>
       {page && <GuideSheet kind={p.kind} breed={p.breed} start={page} onClose={() => setPage(null)} />}
       {Panel && <Panel stage={stage} pet={p} onClose={() => setOpen(null)} startOver={startOver} />}

@@ -6,18 +6,20 @@
  * Checked in December 2026 against PDSA, RSPCA, Blue Cross, Cats Protection, Wood Green, World Horse Welfare,
  * SPCA New Zealand, RSPCA Australia and the Royal Veterinary College. See SOURCES.
  */
+import { freeLines } from "./free";
 import type { Kind } from "./kinds";
 
-export type Topic = "food" | "water" | "home" | "clean" | "play" | "health";
+export type Topic = "food" | "water" | "home" | "clean" | "play" | "touch" | "health";
 export const TOPICS: { id: Topic; label: string }[] = [
   { id: "food", label: "Food" },
   { id: "water", label: "Water" },
   { id: "home", label: "Home" },
   { id: "clean", label: "Clean" },
   { id: "play", label: "Play" },
+  { id: "touch", label: "Touch" },
   { id: "health", label: "Health" },
 ];
-export type Guide = Record<Topic, string[]> & { never: string[]; vet: string };
+export type Guide = Record<Exclude<Topic, "touch">, string[]> & { never: string[]; vet: string };
 
 export const GUIDES: Record<Kind, Guide> = {
   dog: {
@@ -132,7 +134,7 @@ export const RULES: [string, string][] = [
   ["Guide", "Tap the book. It tells you how to care for a real pet."],
   ["Food and water", "Give food, and change the water. Hold the button to fill, and let go in the green part."],
   ["Clean", "Rub the mess away with your finger."],
-  ["Play", "Every pet has three games. You can stroke your pet too."],
+  ["Play", "Every pet has three games. You can stroke your pet and let it run around too."],
   ["Train", "Press Click at the very moment your pet does the trick."],
   ["Danger", "When you see a red warning, tap it fast."],
   ["Ill", "Is your pet ill? Open Check-up and give medicine. Without care, a pet can die."],
@@ -141,11 +143,14 @@ export const RULES: [string, string][] = [
 
 /** The voice that reads the guides, and where the care facts come from. */
 export const VOICE = "The voice is made by a computer, with Kokoro (Apache 2.0).";
-export const SOURCES = "PDSA, RSPCA, Blue Cross, Cats Protection, Wood Green, World Horse Welfare and the Royal Veterinary College";
+export const SOURCES = "PDSA, RSPCA, Blue Cross, Cats Protection, Battersea, Wood Green, World Horse Welfare and the Royal Veterinary College";
 /** The page that belongs to what the player just did. */
 export const tipFor = (kind: Kind, topic: Topic, turn: number) => {
-  const lines = GUIDES[kind][topic];
+  const lines = pageOf(kind, topic);
   return lines[turn % lines.length]!;
 };
 /** The most important line of every page. */
-export const quickTips = (kind: Kind) => TOPICS.map((t) => GUIDES[kind][t.id][0]!);
+export const quickTips = (kind: Kind) => TOPICS.map((t) => pageOf(kind, t.id)[0]!);
+
+/** The lines on one page of an animal's guide. */
+export const pageOf = (kind: Kind, topic: Topic) => (topic === "touch" ? freeLines(kind) : GUIDES[kind][topic]);

@@ -128,6 +128,31 @@ it.each(KINDS.flatMap((k) => SPECIES[k].games.map((g) => [SPECIES[k].label, g.na
   expect(button("Food")).toBeTruthy();
 });
 
+it.each(KINDS.filter((k) => k !== "fish"))("a %s can be let out and comes home", async (kind) => {
+  localStorage.setItem("pets-tab", JSON.stringify({ ...fresh(), kind, adopted: true, name: "Pip", food: 95, water: 95, clean: 95, clock: 0.4, guided: true }));
+  await show();
+  await press("Play");
+  await act(async () => box.querySelector<HTMLButtonElement>("[role=dialog] button.w-full")!.click());
+  await run(1);
+  expect(box.textContent).toContain("Is it safe?");
+  // The stage is reached the way a finger would: every spot on the canvas is tapped once.
+  const canvas = box.querySelector("canvas")!;
+  await act(async () => {
+    for (let y = 0; y <= 460; y += 20)
+      for (let x = 0; x <= 360; x += 20)
+        for (const type of ["pointerdown", "pointerup"]) canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true }));
+  });
+  await run(2);
+  expect(box.textContent).toContain("All safe now");
+  await press(kind === "dog" || kind === "cat" ? "Let's play" : kind === "tortoise" || kind === "pony" ? "Open the door" : "Let her out");
+  await run(16);
+  await press("Go home");
+  await run(75);
+  expect(box.textContent).toContain("Pip is home again");
+  await press("Done");
+  expect(button("Food")).toBeTruthy();
+});
+
 it("keeps the pet you chose for good", async () => {
   await show();
   await adopt("Rabbit");

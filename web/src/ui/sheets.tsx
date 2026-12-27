@@ -7,7 +7,7 @@ import * as S from "../game/sim";
 import { illness, itemsFor, SPECIES } from "../game/species";
 import { quickTips } from "../game/guides";
 import type { Stage } from "../game/stage";
-import { Bar, Btn, Pic, Sheet } from "./bits";
+import { Bar, Btn, Icon, Pic, Sheet } from "./bits";
 import { Listen, lit, useTalk } from "./listen";
 
 interface Props {
@@ -38,6 +38,19 @@ export function FoodSheet({ stage, pet, onClose }: Props) {
   );
 }
 
+/** Time out of the cage, or a run around the room. */
+export const OUT: Partial<Record<S.Pet["kind"], [string, string]>> = {
+  dog: ["Run around the room", "Stroke, chase and throw a toy"],
+  cat: ["Run around the room", "Stroke her and play with a feather"],
+  rabbit: ["Let her out", "Make the room safe, then open the hutch"],
+  guinea: ["Let her out", "Make the room safe, then open the cage"],
+  hamster: ["Let her out", "Into the play pen, with walls all round"],
+  tortoise: ["Out to the garden", "Make it safe, then open the door"],
+  budgie: ["Let her out", "Make the room safe, then let her fly"],
+  parrot: ["Let her out", "Make the room safe, then let her fly"],
+  pony: ["Out to the field", "Make it safe, then open the stable"],
+};
+
 export function PlaySheet({ stage, pet, onClose }: Props) {
   const sp = SPECIES[pet.kind];
   return (
@@ -51,6 +64,15 @@ export function PlaySheet({ stage, pet, onClose }: Props) {
           </button>
         ))}
       </div>
+      {OUT[pet.kind] ? (
+        <button type="button" className={`${TILE} mt-2 min-h-[58px] w-full !flex-row gap-3`} onClick={() => { onClose(); stage.start("out"); }}>
+          <Icon name="home" size={30} />
+          <span className="text-left">
+            <span className="block text-[16px] font-bold">{OUT[pet.kind]![0]}</span>
+            <span className="block text-[13px] font-medium text-muted">{OUT[pet.kind]![1]}</span>
+          </span>
+        </button>
+      ) : null}
       <p className={NOTE}>{sp.stroke}</p>
     </Sheet>
   );
