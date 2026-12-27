@@ -1,33 +1,33 @@
 import { GameShell, GameTopbar, useSound } from "@freegamestore/games";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { dressPage, watch } from "./game/copy";
-import type { Topic } from "./game/guides";
+import { RULES, type Topic, VOICE } from "./game/guides";
+import { allLines, ruleLines } from "./game/lines";
 import * as S from "./game/sim";
 import { type Kind, SPECIES } from "./game/species";
 import { type Snap, Stage } from "./game/stage";
+import { keepVoice, voice } from "./game/voice";
 import { Adopt } from "./ui/adopt";
 import { Bar, Btn, Icon, type IconName } from "./ui/bits";
 import { GuideSheet } from "./ui/guide";
+import { Listen, SoundOn } from "./ui/listen";
 import { CheckSheet, FoodSheet, More, MoreSheet, PlaySheet, ShopSheet, StartOver, TrainSheet } from "./ui/sheets";
+
+/** Short words over the scene that are read aloud too, such as what a danger was. */
+const SPOKEN = new Set(allLines());
 
 type Open = "food" | "play" | "train" | "check" | "shop" | "more" | null;
 const SHEETS = { food: FoodSheet, play: PlaySheet, train: TrainSheet, check: CheckSheet, shop: ShopSheet, more: MoreSheet };
 
 const Rules = ({ pet, startOver }: { pet: S.Pet; startOver: () => void }) => (
   <div className="grid gap-3 text-[16px] leading-snug">
-    <p>Choose one pet, her breed and how she looks. She stays with you, she lives in your kitchen, and she needs you every day. A pony lives in her stable.</p>
-    <p><b>Care guide:</b> tap the book to learn how to look after a real one.</p>
-    <p><b>Food and water:</b> feed her different foods and change her water. Hold to fill, and let go in the green band.</p>
-    <p><b>Clean:</b> rub the mess away with your finger.</p>
-    <p><b>Play:</b> every animal has three games of her own. You can also just stroke her.</p>
-    <p><b>Train:</b> press Click at the exact moment she does the trick.</p>
-    <p><b>Dangers:</b> when a warning shows, tap it straight away.</p>
-    <p><b>If she's ill:</b> open Check-up and give her medicine. Without care she can die.</p>
-    <p>One of her days takes ten minutes while you play. When the game is closed she lives in real time, so look in every day.</p>
+    <Listen lines={ruleLines()} />
+    {RULES.map(([head, text]) => <p key={head}><b>{head}:</b> {text}</p>)}
     <p className="font-bold">More pets</p>
     <More name={pet.adopted ? pet.name : ""} />
     {pet.adopted && <p className="font-bold">Start over</p>}
     <StartOver pet={pet} startOver={startOver} />
+    <p className="text-[13px] text-muted">{VOICE}</p>
     <p>More free games at <a className="font-bold text-accent underline" href="https://freegamestore.online">freegamestore.online</a>.</p>
   </div>
 );
@@ -78,7 +78,26 @@ function Kitchen({ stage, s, startOver }: { stage: Stage; s: Snap; startOver: ()
   const p = s.pet;
 
   useEffect(() => stage.attach(canvas.current!), [stage]);
-  useEffect(() => stage.audio.setMuted(muted), [stage, muted]);
+  useEffect(() => {
+    voice.use(stage.audio);
+    stage.audio.setMuted(muted);
+    if (muted) voice.stop();
+  }, [stage, muted]);
+  // Tips and warnings speak by themselves, one at a time, while the sound is on.
+  const aloud = s.hazard ?? (SPOKEN.has(s.toast) ? s.toast : s.tip?.text);
+  useEffect(() => {
+    if (aloud) voice.say(aloud);
+  }, [aloud]);
+  // Her guide's recordings come on to the device once she has moved in, for when there's no internet.
+  useEffect(() => {
+    if (!s.pet.adopted) return;
+    let gone = false;
+    const t = setTimeout(() => void keepVoice(s.pet.kind, () => gone).catch(() => undefined), 6000);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  }, [s.pet.adopted, s.pet.kind]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const at = e.target as HTMLElement;
@@ -132,6 +151,7 @@ function Kitchen({ stage, s, startOver }: { stage: Stage; s: Snap; startOver: ()
             Guide
           </button>
         )}
+        {!open && !page && !s.hazard && s.mode === "home" && <SoundOn className="absolute right-2 top-[60px]" />}
       </div>
       <div className={`flex shrink-0 flex-col justify-center border-t border-line bg-paper p-2 ${p.adopted ? "h-[156px]" : "h-[216px]"} landscape:h-auto landscape:w-[236px] landscape:border-l landscape:border-t-0`}>
         {!p.adopted ? <Adopt key={p.past.length} stage={stage} pet={p} more={() => setOpen("more")} /> : !p.alive ? <Farewell stage={stage} pet={p} more={() => setOpen("more")} /> : s.mode === "home" ? <Care stage={stage} pet={p} open={setOpen} /> : <Task stage={stage} s={s} />}

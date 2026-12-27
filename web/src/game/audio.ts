@@ -1,6 +1,6 @@
 import type { Kind } from "./species";
 
-/** Every sound is made here, so there are no files to load. */
+/** Every sound is made here, so there are no files to load. Only the voice comes from recordings (voice.ts). */
 export class Audio {
   kind: Kind = "budgie";
   private ctx: AudioContext | null = null;
@@ -30,6 +30,40 @@ export class Audio {
     } catch {
       this.ctx = null;
     }
+  }
+
+  get running() {
+    return !this.muted && this.ctx?.state === "running";
+  }
+  decode(data: ArrayBuffer) {
+    return this.ctx ? this.ctx.decodeAudioData(data) : Promise.reject(new Error("no sound"));
+  }
+  /** Plays a recording over softer game sounds. Gives back a way to stop it. */
+  speak(clip: AudioBuffer, done: () => void) {
+    const c = this.ctx;
+    if (this.muted || !c || !this.out) {
+      done();
+      return () => undefined;
+    }
+    // Phones that know this setting then read aloud with the ringer switched off, too.
+    const session = (navigator as { audioSession?: { type: string } }).audioSession;
+    if (session) session.type = "playback";
+    this.out.gain.setTargetAtTime(0.12, c.currentTime, 0.05);
+    const src = c.createBufferSource();
+    src.buffer = clip;
+    src.connect(c.destination);
+    const over = () => {
+      src.onended = null;
+      this.out?.gain.setTargetAtTime(0.5, c.currentTime, 0.2);
+      if (session) session.type = "auto";
+      done();
+    };
+    src.onended = over;
+    src.start();
+    return () => {
+      over();
+      src.stop();
+    };
   }
 
   private tone(from: number, to: number, at: number, len: number, vol: number, type: OscillatorType = "sine", trill = 0) {

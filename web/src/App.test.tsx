@@ -196,11 +196,11 @@ it("opens the care guide before and after you choose", async () => {
   await press("Guide");
   expect(box.textContent).toContain("Tortoise care guide");
   await press("Health");
-  expect(box.textContent).toContain("ring a vet");
+  expect(box.textContent).toContain("call a vet");
   await press("Close");
   await adopt("Tortoise");
   await press("Guide");
-  expect(box.textContent).toContain("Never feed her");
+  expect(box.textContent).toContain("Never give a tortoise");
 });
 
 it("follows care with a fact about the real animal", async () => {
