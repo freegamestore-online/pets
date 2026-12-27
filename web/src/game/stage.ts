@@ -1,4 +1,5 @@
 /** Runs the kitchen: time, her behaviour, touch, the little games and the drawing. */
+import { Puppet } from "../world/puppet";
 import { type BirdArt, type Ctx, drawBird, type Pose, POSE, paintBird } from "./art";
 import { Audio } from "./audio";
 import { type BeastArt, drawBeast, paintBeast } from "./beast";
@@ -85,6 +86,8 @@ export class Stage {
   private act: { name: string; t: number; len: number } = { name: "none", t: 0, len: 0 };
   private idleIn = 2;
   private blink = 0;
+  private gaze = 0.75;
+  private gazeIn = 3;
   private bits: Bit[] = [];
   private bubble = { text: "", t: 0 };
   private bell = 0;
@@ -106,6 +109,7 @@ export class Stage {
   private down: { x: number; y: number; id: number; t: number; moved: number } | null = null;
   private pour = { old: 0, level: 0, on: false, done: false };
   private messes: K.Mess[] = [];
+  private stuck: { dot: number; x: number; y: number }[] = [];
   private cloth = { x: 0, y: 0, on: false };
   private ball = { x: 40, vx: 0, r: 0, hits: 0 };
   private lesson: { trick: Trick; shown: number; hits: number; judged: boolean; done: boolean; gained: boolean; gap: number } | null = null;
@@ -125,11 +129,12 @@ export class Stage {
     this.snap = this.make();
   }
 
+  private puppet = new Puppet();
   private get den() {
     const d = H.DENS[this.pet.kind];
     const z = SIZES[this.pet.style.size] ?? 1;
     const { kind, breed } = this.pet;
-    return bird(kind) || kind === "fish" || kind === "tortoise" ? { ...d, size: d.size * z, top: d.top * z } : { ...d, ...beast(kind, d.size * z, d.waterX, d.y, breed) };
+    return bird(kind) || kind === "fish" || kind === "tortoise" ? { ...d, size: d.size * z, top: d.top * z } : { ...d, ...beast(kind, d.size * z, d.waterX, d.y, breed, this.puppet) };
   }
   private get sp() {
     return SPECIES[this.pet.kind];
@@ -479,6 +484,9 @@ export class Stage {
     if (n < 2) return this.say(this.sp.clean.already);
     this.mode = "clean";
     this.messes = Array.from({ length: n }, (_, i) => H.messAt(this.pet.kind, i, this.pet.breed, SIZES[this.pet.style.size]));
+    // On the 3D pet, mud and loose hair stick to her coat and move with her.
+    this.stuck = [];
+    if (H.onHer(this.pet.kind)) this.puppet.spots(n).forEach((dot, i) => (this.stuck[i] = { dot, x: 0, y: 0 }));
     this.act = { name: "none", t: 0, len: 0 };
     this.hop = null;
     if (H.onHer(this.pet.kind)) {
@@ -679,6 +687,12 @@ export class Stage {
 
   /* ---------- touch ---------- */
 
+  /** Where a mess is now: some stick to her and move with her. */
+  private whereIs(m: K.Mess, i: number): [number, number] {
+    const on = this.mode === "clean" ? this.stuck[i] : undefined;
+    return on ? [on.x, on.y] : [m.x, m.y];
+  }
+
   private onPet(x: number, y: number) {
     const d = this.den;
     const y0 = d.y + this.at.y;
@@ -715,12 +729,13 @@ export class Stage {
     if (this.mode === "clean") {
       this.cloth.x = x;
       this.cloth.y = y;
-      for (const m of this.messes) {
-        if (m.left > 0 && Math.abs(m.x - x) < 24 && Math.abs(m.y - y) < 17) {
+      this.messes.forEach((m, i) => {
+        const [mx, my] = this.whereIs(m, i);
+        if (m.left > 0 && Math.abs(mx - x) < 24 && Math.abs(my - y) < 17) {
           m.left -= d * 0.03;
           if (m.left <= 0) this.audio.wipe();
         }
-      }
+      });
       if (this.messes.length && this.messes.every((m) => m.left <= 0)) {
         S.scrub(this.pet);
         this.messes = [];
@@ -1332,9 +1347,22 @@ export class Stage {
     o.x = q.x;
     o.y = lerp(o.y, q.y, h ? 1 : m);
     if (Math.abs(q.y - o.y) > 60) o.y = q.y;
-    o.face = lerp(o.face, q.face, 1 - Math.exp(-dt * 16));
+    o.face = lerp(o.face, q.face, 1 - Math.exp(-dt * (this.puppet.ready ? 8 : 16)));
     for (const key of ["lean", "head", "hx", "hy", "fluff", "open", "eye", "beak", "foot", "tail", "squash"] as const) o[key] = lerp(o[key], q[key], key === "eye" ? 1 - Math.exp(-dt * 22) : m);
     o.flap = q.flap;
+    this.glance(dt, a.t < a.len || !!h || !!this.game);
+  }
+
+  /** In 3D she looks round: mostly at you, now and then at something else. */
+  private glance(dt: number, busy: boolean) {
+    if ((this.gazeIn -= dt) < 0) {
+      this.gazeIn = 1.4 + Math.random() * 3.4;
+      const r = Math.random();
+      this.gaze = r < 0.62 ? 0.75 : r < 0.85 ? 0.1 : -0.45;
+    }
+    const want = this.pet.asleep ? 0 : busy ? 0.3 : this.gaze;
+    this.pose.doze = lerp(this.pose.doze ?? 0, this.pet.asleep ? 1 : 0, 1 - Math.exp(-dt * 2.2));
+    this.pose.look = lerp(this.pose.look ?? 0, want, 1 - Math.exp(-dt * 5));
   }
 
   /** The same for everyone but the birds. */
@@ -1421,7 +1449,8 @@ export class Stage {
     const m = 1 - Math.exp(-dt * quick);
     o.x = q.x;
     o.y = lerp(o.y, q.y, h ? 1 : m);
-    o.face = act === "spin" || act === "circle" ? q.face : lerp(o.face, q.face, 1 - Math.exp(-dt * 16));
+    o.face = act === "spin" || act === "circle" ? q.face : lerp(o.face, q.face, 1 - Math.exp(-dt * (this.puppet.ready ? 8 : 16)));
+    this.glance(dt, act !== "none" || !!h || !!run?.pose);
     for (const key of ["lean", "head", "hx", "hy", "fluff", "open", "eye", "beak", "foot", "tail", "squash", "sit", "lie", "rear", "dip", "run"] as const) o[key] = lerp(o[key], q[key], m);
     o.roll = q.roll;
     o.step = q.step;
@@ -1446,6 +1475,7 @@ export class Stage {
       this.artKey = ak;
       const res = Math.min(5, this.s * d * 1.1 * Math.max(1, this.den.size));
       const dress: Dress = { breed: p.breed, colour: p.colour, mark: p.style.mark, eye: eyeTint(p.kind, p.style.eyes), wear: wearTint(p.style.wear) || undefined };
+      this.puppet.want(p.kind, dress, young, `${p.kind}${p.breed}${p.colour}${Object.values(p.style)}${young}`);
       this.art = p.kind === "budgie" ? paintBird(dress, young, res) : p.kind === "fish" ? paintFish(dress, young, res) : p.kind === "parrot" ? paintParrot(dress, young, res) : p.kind === "tortoise" ? paintTortoise(dress, young, res) : paintBeast(g, p.kind, dress, young, res);
     }
     if (this.game?.run.draw) {
@@ -1523,12 +1553,24 @@ export class Stage {
       g.translate(this.at.x, den.y + this.at.y);
       g.scale(size, size);
       this.paintPet(g, this.pose);
+      if (this.mode === "clean")
+        for (const m of this.stuck) {
+          const on = this.puppet.spot(m.dot);
+          if (on) [m.x, m.y] = [this.at.x + on[0] * size, den.y + this.at.y + on[1] * size];
+        }
       if (this.extra.prop === "seed") drawThing(g, "sunflower", 26 * Math.sign(this.pose.face), -44, 0.62, 0.5);
       g.restore();
       if (ring) H.drawRingFront(g, 0, den.y, 46);
     } else this.drawFarewell(g);
     H.drawFront(g, p, this.t, bad, this.lid);
-    if (over) for (const x of messes) H.drawMess(g, p.kind, x);
+    if (over)
+      messes.forEach((x, i) => {
+        const [mx, my] = this.whereIs(x, i);
+        g.save();
+        g.translate(mx - x.x, my - x.y);
+        H.drawMess(g, p.kind, x);
+        g.restore();
+      });
     H.drawRing(g, bad, this.t);
     run?.front?.(g, this.t);
     if (this.cups) this.drawCups(g);
@@ -1567,6 +1609,18 @@ export class Stage {
   }
 
   private paintPet(g: Ctx, q: Pose) {
+    const { kind } = this.pet;
+    if (this.puppet.ready) {
+      const flying = q.open > 0.5;
+      if (!bird(kind) && kind !== "fish" && !flying) this.puppet.shade(g, q);
+      if (this.puppet.here < 1) this.paintFlat(g, q);
+      if (this.puppet.paint(g, q, this.t)) return;
+    }
+    this.paintFlat(g, q);
+  }
+
+  /** The pet as she was before 3D: for a phone that can't draw it, and while the 3D one is being made. */
+  private paintFlat(g: Ctx, q: Pose) {
     const { kind } = this.pet;
     if (bird(kind)) drawBird(g, this.art as BirdArt, q);
     else if (kind === "fish") drawFish(g, this.art as FishArt, q);
