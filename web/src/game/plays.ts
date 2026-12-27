@@ -52,7 +52,12 @@ export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b
 /** A short line over the game until she starts. */
 export function hint(g: Ctx, text: string, x: number, y: number) {
   g.font = "700 17px Manrope, sans-serif";
-  const w = g.measureText(text).width + 34;
+  let w = g.measureText(text).width + 34;
+  // Long words get smaller, so that they fit on the narrowest screen.
+  if (w > 336) {
+    g.font = `700 ${Math.floor((17 * 302) / (w - 34))}px Manrope, sans-serif`;
+    w = g.measureText(text).width + 34;
+  }
   g.fillStyle = "rgba(38,30,24,.84)";
   box(g, x - w / 2, y - 20, w, 40, 20);
   g.fillStyle = "#fffaf0";
