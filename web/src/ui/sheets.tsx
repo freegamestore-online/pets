@@ -1,3 +1,5 @@
+import { breedOf, choices, coatName } from "../game/breeds";
+import { Options } from "./adopt";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { atHome, movesOut } from "../game/copy";
 import { offlineReady, onOffline } from "../game/offline";
@@ -100,6 +102,9 @@ export function CheckSheet({ stage, pet, onClose }: Props) {
   const ill = pet.ill;
   const low = S.NEEDS.filter((n) => pet[n] < 30);
   const words: Record<S.Need, string> = { food: "food", water: "fresh water", fun: "some fun", clean: sp.clean.need, rest: "sleep" };
+  const { job, name: breed } = breedOf(pet.kind, pet.breed);
+  const due = S.jobDue(pet);
+  const collar = choices(pet.kind, pet.breed, pet.colour).find((c) => c.key === "wear");
   const what = ill && illness(pet.kind, ill.kind);
   return (
     <Sheet title="Check-up" onClose={onClose}>
@@ -119,7 +124,11 @@ export function CheckSheet({ stage, pet, onClose }: Props) {
               {ill && what ? <><b>She has {what.name}.</b> {what.why} {ill.wait > 0 ? "The medicine is working. She can have the next dose soon." : ill.doses ? "She's ready for her last dose." : "She needs two doses."}</>
                 : low.length ? `She isn't ill, but she needs ${low.map((n) => words[n]).join(" and ")}.` : pet.health < 90 ? "She's getting stronger." : "She's bright and healthy."}
             </p>
-            <Btn look="main" disabled={!ill || ill.wait > 0} onClick={() => { stage.medicine(); onClose(); }}>{ill && ill.wait > 0 ? "Next dose soon" : "Give medicine"}</Btn>
+            <div className="flex gap-1.5">
+              <Btn look={ill ? "main" : undefined} className="flex-1" disabled={!ill || ill.wait > 0} onClick={() => { stage.medicine(); onClose(); }}>{ill && ill.wait > 0 ? "Next dose soon" : "Give medicine"}</Btn>
+              {job && <Btn look={due ? "main" : undefined} className="flex-1" disabled={!due} onClick={() => { stage.job(); onClose(); }}>{due ? job.button : "Done for today"}</Btn>}
+            </div>
+            {job && <p className="text-[13px] leading-tight text-muted">{job.why}</p>}
           </div>
         )}
         {tab === "tips" && <ul className="grid gap-1 text-[14px] leading-snug">{sp.tips.map((t) => <li key={t}>{t}</li>)}</ul>}
@@ -130,14 +139,15 @@ export function CheckSheet({ stage, pet, onClose }: Props) {
               <input value={name} maxLength={12} onChange={(e) => setName(e.target.value)} onBlur={() => stage.rename(name)} className="h-[44px] min-w-0 flex-1 select-text rounded-xl border border-line bg-panel px-3 text-[16px]" />
             </label>
             <p className="text-muted">
-              Day {Math.floor(pet.age) + 1} with you, {S.learned(pet)} of 6 tricks. Best games: {sp.games.filter((x) => pet.best[x.id]).map((x) => `${x.name} ${pet.best[x.id]}`).join(", ") || "none yet"}.
+              {breed}. Day {Math.floor(pet.age) + 1} with you, {S.learned(pet)} of 6 tricks. Best games: {sp.games.filter((x) => pet.best[x.id]).map((x) => `${x.name} ${pet.best[x.id]}`).join(", ") || "none yet"}.
             </p>
+            {collar && <Options label={collar.label} list={collar.list} value={pet.style.wear} pick={(id) => stage.wear(id)} />}
             {pet.past.length > 0 && (
               <ul className="grid gap-1" aria-label={`${sp.label}s you remember`}>
                 {pet.past.slice(0, 3).map((p, i) => (
                   <li key={`${p.name}${i}`} className="flex items-center gap-2">
                     {/* dynamic: her own colour */}
-                    <span className="h-3 w-3 rounded-full border border-line" style={{ background: sp.coats.find((c) => c.id === p.colour)?.dot[1] }} />
+                    <span className="h-3 w-3 rounded-full border border-line" style={{ background: coatName(p.kind, p.breed ?? "", p.colour).dot[1] }} />
                     <b>{p.name}</b> {p.days} {p.days === 1 ? "day" : "days"}, {p.tricks} {p.tricks === 1 ? "trick" : "tricks"}
                   </li>
                 ))}
