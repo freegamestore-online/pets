@@ -8,7 +8,7 @@ export interface Extra {
   prop: "" | "seed" | "hoop";
 }
 
-export const QUICK: Record<string, number> = { shake: 30, happy: 26, spin: 24, circle: 30, zigzag: 30, jump: 30, hoop: 30, hop: 30, roll: 40, eat: 16, scratch: 24 };
+export const QUICK: Record<string, number> = { shake: 30, peek: 22, happy: 26, spin: 24, circle: 30, zigzag: 30, jump: 30, hoop: 30, hop: 30, roll: 40, eat: 16, scratch: 24 };
 
 const bell = (k: number, edge = 5) => Math.max(0, Math.min(1, k * edge, (1 - k) * edge));
 const soft = (t: number) => t * t * (3 - 2 * t);
@@ -30,7 +30,21 @@ export function moveBeast(kind: Kind, q: Pose, act: string, a: number, k: number
       q.eye = 0.75;
       break;
     case "groom": // washing: a paw to her face
-      q.sit = kind === "rabbit" ? 0.6 : on;
+      if (kind === "tortoise") {
+        // A good stretch: neck and one front leg.
+        q.hx = 10 * on;
+        q.foot = 0.5 * on;
+        q.eye = 0.6;
+        break;
+      }
+      if (kind === "pony") {
+        // Nibbles an itch by her knee.
+        q.dip = 0.5 * on;
+        q.head = 0.1 + Math.sin(a * 14) * 0.05;
+        q.eye = 0.5;
+        break;
+      }
+      q.sit = kind === "rabbit" || kind === "guinea" ? 0.6 : on;
       if (kind === "dog") {
         q.head = 0.35;
         q.hy = 10 + Math.sin(a * 12) * 3;
@@ -42,6 +56,18 @@ export function moveBeast(kind: Kind, q: Pose, act: string, a: number, k: number
       q.eye = 0.35;
       break;
     case "scratch":
+      if (kind === "tortoise") {
+        q.fluff = 0.55 * on;
+        q.eye = 0.4;
+        break;
+      }
+      if (kind === "pony") {
+        // Stamps a hoof and swishes the flies away.
+        q.foot = Math.max(0, Math.sin(a * 9)) * 0.5;
+        q.tail = Math.sin(t * 14) * 0.6;
+        q.head = 0.08;
+        break;
+      }
       q.sit = 1;
       q.head = 0.32 + Math.sin(a * 38) * 0.05;
       q.squash = Math.sin(a * 38) * 0.7;
@@ -52,7 +78,7 @@ export function moveBeast(kind: Kind, q: Pose, act: string, a: number, k: number
       q.head = 0.06;
       break;
     case "paw":
-      q.sit = kind === "rabbit" ? 0 : Math.min(1, on * 1.6);
+      q.sit = kind === "rabbit" || kind === "pony" ? 0 : Math.min(1, on * 1.6);
       if (kind === "hamster") q.rear = on;
       q.foot = on * (1.05 + Math.sin(a * 9) * 0.12);
       q.head = -0.1;
@@ -75,9 +101,9 @@ export function moveBeast(kind: Kind, q: Pose, act: string, a: number, k: number
       q.squash = q.beak;
       break;
     case "spin":
-      q.face = turning(k);
+      q.face = kind === "tortoise" ? Math.cos(k * Math.PI * 2) : turning(k);
       q.run = 0.7;
-      q.step = t * 20;
+      q.step = t * (kind === "tortoise" ? 7 : 20);
       break;
     case "roll":
       q.lie = Math.min(1, bell(k, 7));
@@ -108,11 +134,47 @@ export function moveBeast(kind: Kind, q: Pose, act: string, a: number, k: number
       q.y += 10 * on;
       if (k < 0.2 || k > 0.8) {
         q.run = 0.9;
-        q.step = t * 18;
+        q.step = t * (kind === "tortoise" ? 7 : kind === "pony" ? 11 : 18);
         if (kind === "rabbit") q.y -= Math.abs(Math.sin(k * 5 * Math.PI)) * 16;
       }
       break;
+    case "stretch":
+      q.hy = -20 * on;
+      q.hx = 9 * on;
+      q.head = -0.28 * on;
+      q.rear = 0.16 * on;
+      break;
+    case "peek": {
+      // In she goes, out she pops.
+      const hid = k < 0.6 ? soft(Math.min(1, k * 6)) : 1 - soft(Math.min(1, (k - 0.6) * 9));
+      q.fluff = hid;
+      q.eye = hid > 0.5 ? 0 : 1;
+      q.hx = k > 0.68 ? 12 * bell((k - 0.68) / 0.32, 4) : 0;
+      break;
+    }
+    case "smile":
+      q.head = -0.34 * on;
+      q.hy = -8 * on;
+      q.beak = on * (0.85 + Math.sin(a * 12) * 0.15);
+      q.eye = 1 - 0.5 * on;
+      break;
+    case "bow":
+      q.dip = 0.62 * on;
+      q.lean = 0.16 * on;
+      q.foot = 0.34 * on;
+      q.eye = 1 - 0.6 * on;
+      break;
     case "hop": {
+      if (kind === "guinea") {
+        // Popcorning: little leaps with a twist, the way a happy guinea pig does.
+        const n = Math.abs(Math.sin(k * Math.PI * 3));
+        q.y -= n * 38 * Math.min(1, (1 - k) * 6);
+        q.lean = Math.sin(k * Math.PI * 6) * 0.22;
+        q.run = 0.9;
+        q.step = t * 16;
+        q.beak = 0.3;
+        break;
+      }
       const j = Math.max(0, Math.min(1, (k - 0.22) / 0.5));
       q.y -= Math.sin(j * Math.PI) * 74;
       q.lean = j > 0 && j < 1 ? (j - 0.5) * 0.9 : 0;
@@ -122,7 +184,13 @@ export function moveBeast(kind: Kind, q: Pose, act: string, a: number, k: number
       break;
     }
     case "happy":
-      q.y -= Math.abs(Math.sin(a * 9)) * (kind === "rabbit" ? 22 : 12);
+      if (kind === "tortoise") {
+        q.head = -0.16 + Math.sin(a * 6) * 0.1;
+        q.hy = Math.sin(a * 6) * 5 - 5;
+        q.beak = 0.3;
+        break;
+      }
+      q.y -= Math.abs(Math.sin(a * 9)) * (kind === "rabbit" ? 22 : kind === "guinea" ? 16 : 12);
       q.beak = kind === "dog" ? 0.7 : 0.25;
       q.open = 0.4;
       if (kind === "dog") q.tail = Math.sin(t * 24) * 0.6;
@@ -139,7 +207,8 @@ export function moveBeast(kind: Kind, q: Pose, act: string, a: number, k: number
       break;
     default:
       if (kind === "dog") q.beak = Math.sin(t * 0.7) > 0 ? 0.34 + Math.sin(t * 9) * 0.06 : 0;
-      if (kind === "rabbit" || kind === "hamster") q.hy += Math.sin(t * 13) * 0.7;
+      if (kind === "pony") q.tail = Math.max(0, Math.sin(t * 0.9)) * Math.sin(t * 6) * 0.35;
+      if (kind === "rabbit" || kind === "hamster" || kind === "guinea") q.hy += Math.sin(t * 13) * 0.7;
   }
 }
 
@@ -227,11 +296,15 @@ export function fillers(kind: Kind, trick: string): string[] {
     cat: ["look", "scratch", "groom", "spin", "speak", "stand"],
     rabbit: ["look", "scratch", "groom", "spin", "hop", "stand"],
     hamster: ["look", "scratch", "groom", "spin", "come", "roll"],
+    guinea: ["look", "scratch", "groom", "spin", "hop", "stand"],
+    tortoise: ["look", "groom", "scratch", "spin", "stand", "stretch"],
+    parrot: ["groom", "scratch", "look", "wave", "turn", "sing", "dance", "wings"],
+    pony: ["look", "groom", "scratch", "smile", "bow", "come"],
     fish: ["look", "groom", "shake", "zigzag", "circle", "come"],
     budgie: ["groom", "scratch", "look", "wave", "turn", "sing", "dance"],
   };
   const alike: Record<string, string[]> = {
-    sit: ["scratch", "groom"], paw: ["groom", "scratch"], boop: ["look"], kiss: ["come"], come: ["boop"], stand: ["paw"], hold: ["stand"], talk: ["sing"], speak: ["sing"], flop: ["down"], roll: ["down"], hoop: ["zigzag"], step: [],
+    sit: ["scratch", "groom"], peek: ["scratch"], stretch: ["groom", "look"], bow: ["groom"], wave: ["scratch"], paw: ["groom", "scratch"], boop: ["look"], kiss: ["come"], come: ["boop"], stand: ["paw"], hold: ["stand"], talk: ["sing"], speak: ["sing"], flop: ["down"], roll: ["down"], hoop: ["zigzag"], step: [],
   };
   return all[kind].filter((a) => a !== trick && !(alike[trick] ?? []).includes(a));
 }
