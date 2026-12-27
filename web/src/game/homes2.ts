@@ -52,7 +52,7 @@ export function bunting(g: Ctx, a: number, b: number, y: number, sag: number) {
     g.fill();
   }
 }
-export const beast = (kind: string, size: number, dish: number, y: number) => ({ y, size, top: tall(kind) * size + 6, foodX: -dish, waterX: dish, eatX: Math.min(60, Math.max(-30, reach(kind) * size - dish)) });
+export const beast = (kind: string, size: number, dish: number, y: number, breed = "") => ({ y, size, top: tall(kind, breed) * size + 6, foodX: -dish, waterX: dish, eatX: Math.min(60, Math.max(-30, reach(kind, breed) * size - dish)) });
 
 type More = "guinea" | "tortoise" | "parrot" | "pony";
 export const DENS2: Record<More, Den> = {
@@ -176,7 +176,7 @@ const T = { half: 146, back: 6, soil: 72, front: 112, foot: 138 };
 export function tableBack(g: Ctx, p: Pet, o: Now) {
   const has = (id: string) => p.owned.includes(id);
   const { half, back, soil, front, foot } = T;
-  const off = o.hazard === "lamp";
+  const off = o.hazard === "lamp" || (p.asleep && !p.lights);
   g.fillStyle = "rgba(40,20,5,.32)";
   ell(g, 5, foot + 4, half + 12, 13);
   // Back board, a painted meadow, then soil.
