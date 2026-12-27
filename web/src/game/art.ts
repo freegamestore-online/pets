@@ -39,6 +39,7 @@ export interface BirdArt {
   cheek: string;
   eye: string;
   young: boolean;
+  face?: (g: Ctx, art: BirdArt, q: Pose) => void; // another bird's beak and eye
 }
 
 export function rng(seed: number) {
@@ -71,7 +72,7 @@ export function stamp(g: Ctx, s: Sprite) {
 }
 
 /** One feather, root at (x, y), pointing along `a`. */
-function feather(g: Ctx, x: number, y: number, len: number, w: number, a: number, edge: string, fill: string | null, rim = 1.4, point = 0.55) {
+export function feather(g: Ctx, x: number, y: number, len: number, w: number, a: number, edge: string, fill: string | null, rim = 1.4, point = 0.55) {
   const shape = (l: number, h: number) => {
     g.beginPath();
     g.moveTo(-len * 0.15, 0);
@@ -122,8 +123,8 @@ export function down(g: Ctx, path: Path2D, box: [number, number, number, number]
   g.globalAlpha = 1;
 }
 
-const BODY = "M-9 -132 C-26 -122 -40 -92 -43 -62 C-46 -34 -42 -14 -36 2 C-30 12 -16 12 -6 6 C14 0 33 -20 38 -50 C42 -76 38 -104 27 -126 C16 -140 0 -140 -9 -132 Z";
-const HEAD = "M-27 -112 C-36 -134 -29 -163 -2 -169 C20 -173 38 -160 40 -141 C41 -126 38 -110 32 -96 C20 -84 -14 -86 -27 -112 Z";
+export const BODY = "M-9 -132 C-26 -122 -40 -92 -43 -62 C-46 -34 -42 -14 -36 2 C-30 12 -16 12 -6 6 C14 0 33 -20 38 -50 C42 -76 38 -104 27 -126 C16 -140 0 -140 -9 -132 Z";
+export const HEAD = "M-27 -112 C-36 -134 -29 -163 -2 -169 C20 -173 38 -160 40 -141 C41 -126 38 -110 32 -96 C20 -84 -14 -86 -27 -112 Z";
 
 /** Fine dark waves across the back of the head and neck. */
 function waves(g: Ctx, col: string, rows: number[], from: number, to: number, cx: number, cy: number, rnd: () => number) {
@@ -618,7 +619,7 @@ export function drawBird(g: Ctx, art: BirdArt, q: Pose) {
   g.scale(1 + q.fluff * 0.05, 1 - q.fluff * 0.02);
   g.translate(-4, 106);
   stamp(g, art.head);
-  face(g, art, q);
+  (art.face ?? face)(g, art, q);
   g.restore();
 
   g.restore();
