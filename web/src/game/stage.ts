@@ -2,15 +2,21 @@
 import { type BirdArt, type Ctx, drawBird, type Pose, POSE, paintBird } from "./art";
 import { Audio } from "./audio";
 import { type BeastArt, drawBeast, paintBeast } from "./beast";
+import { Copycat } from "./copycat";
 import { type FishArt, drawFish, paintFish } from "./fish";
 import { Flight } from "./flight";
+import { tipFor, type Topic } from "./guides";
 import * as H from "./homes";
+import { paintStable } from "./homes2";
 import * as K from "./kitchen";
 import { type Extra, fillers, moveBeast, moveFish, QUICK } from "./moves";
+import { paintParrot } from "./parrot";
 import { type Env, Fetch, type Play, Pop, Rings, Runner, Wand, Wheel } from "./plays";
 import * as S from "./sim";
 import { type Danger, type Food, type GameId, type Item, type Kind, SPECIES, type Trick } from "./species";
 import { drawThing } from "./things";
+import { drawTortoise, paintTortoise, type TortoiseArt } from "./tortoise";
+import { Trail } from "./trail";
 
 export type Mode = "home" | "water" | "clean" | "ball" | "cups" | "play" | "lesson";
 type Hazard = Danger & { t: number };
@@ -35,12 +41,15 @@ export interface Snap {
   score: number;
   game: { id: GameId; got: number; over: boolean; best: number; record: boolean; left: number } | null;
   spilt: boolean;
+  tip: { topic: Topic; text: string } | null; // something true about the real animal
 }
 
 const HAZARD_TIME = 26;
 const ease = (t: number) => t * t * (3 - 2 * t);
 /** On her feet, so not swimming or flying. */
-const walks = (k: Kind) => k !== "fish" && k !== "budgie";
+const bird = (k: Kind) => k === "budgie" || k === "parrot";
+const walks = (k: Kind) => k !== "fish" && !bird(k);
+const CALLS: Partial<Record<Kind, string>> = { dog: "Woof!", cat: "Meow!", guinea: "Wheek!", pony: "Neigh!" };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export class Stage {
@@ -53,7 +62,7 @@ export class Stage {
   private g: Ctx | null = null;
   private room: HTMLCanvasElement | null = null;
   private roomKey = "";
-  private art: BirdArt | BeastArt | FishArt | null = null;
+  private art: BirdArt | BeastArt | FishArt | TortoiseArt | null = null;
   private artKey = "";
   private w = 0;
   private h = 0;
@@ -83,6 +92,10 @@ export class Stage {
 
   private toast = "";
   private toastFor = 0;
+  private tip: Snap["tip"] = null;
+  private tipLeft = 0;
+  private due: Topic | null = null;
+  private told: Partial<Record<Topic, number>> = {};
   private hazard: Hazard | null = null;
   private hazardIn = 100;
   private open = 0;
@@ -143,6 +156,7 @@ export class Stage {
       score: this.ball.hits,
       game: this.game ? { id: this.game.id, got: this.game.run.got, over: this.game.over, best: this.pet.best[this.game.id] ?? 0, record: this.game.record, left: Math.ceil(this.game.run.left ?? 0) } : null,
       spilt: this.pour.level > 1,
+      tip: this.tip,
     };
   }
 
@@ -150,6 +164,34 @@ export class Stage {
     this.snap = this.make();
     this.emitIn = 0.25;
     for (const f of this.subs) f();
+  }
+
+  /** After she's been looked after, a line from her guide follows: the first time, then every second time. */
+  private learn(topic: Topic) {
+    const n = (this.told[topic] ?? -1) + 1;
+    this.told[topic] = n;
+    if (n === 0 || n % 2 === 0) this.due = topic;
+  }
+
+  hideTip() {
+    this.tip = null;
+    this.due = null;
+    this.emit();
+  }
+
+  private stepTip(dt: number) {
+    if (this.mode !== "home" || this.hazard || !this.pet.alive || this.pet.asleep) {
+      if (this.tip) this.hideTip();
+      return;
+    }
+    if (this.tip) {
+      if ((this.tipLeft -= dt) <= 0) this.hideTip();
+    } else if (this.due && !this.toast) {
+      this.tip = { topic: this.due, text: tipFor(this.pet.kind, this.due, Math.floor((this.told[this.due] ?? 0) / 2)) };
+      this.tipLeft = 9;
+      this.due = null;
+      this.emit();
+    }
   }
 
   say(text: string, secs = 3.2) {
@@ -340,13 +382,14 @@ export class Stage {
   home() {
     if (this.game?.run.scene) this.at.x = Math.max(-60, Math.min(60, this.at.x));
     if (this.game && !this.game.over) this.finish();
+    if (this.game || this.mode === "ball" || this.mode === "cups" || this.mode === "lesson") this.learn("play");
     if (this.mode === "ball" && this.ball.hits >= 3) this.pet.coins += Math.min(5, Math.floor(this.ball.hits / 3));
     this.mode = "home";
     this.lesson = null;
     this.cups = null;
     this.game = null;
     this.act = { name: "none", t: 0, len: 0 };
-    if (this.at.y !== this.rest_()) this.go(0, this.rest_(), this.pet.kind === "budgie");
+    if (this.at.y !== this.rest_()) this.go(0, this.rest_(), bird(this.pet.kind));
     this.idleIn = 1.5;
     S.save(this.pet);
     this.emit();
@@ -378,6 +421,8 @@ export class Stage {
       if (f.id === this.sp.treat) this.hearts(5);
     }
     this.say(words, f.bad ? 6 : 3.2);
+    if (f.bad) this.learn("health");
+    else if (p.food !== before) this.learn("food");
     S.save(p);
   }
 
@@ -414,6 +459,7 @@ export class Stage {
       toys: this.pet.owned,
       rnd: Math.random,
       sfx: (s) => this.audio[s](),
+      note: (i) => this.audio.note(i),
       pet: (g, q, size) => {
         g.save();
         g.scale(size, size);
@@ -421,7 +467,7 @@ export class Stage {
         g.restore();
       },
     };
-    const run: Play = id === "flight" ? new Flight(env) : id === "fetch" ? new Fetch(env) : id === "run" ? new Runner(env) : id === "wand" ? new Wand(env, this.den.y) : id === "pop" ? new Pop(env) : id === "wheel" ? new Wheel(env) : new Rings(env);
+    const run: Play = id === "flight" ? new Flight(env) : id === "fetch" ? new Fetch(env) : id === "run" ? new Runner(env) : id === "wand" ? new Wand(env, this.den.y) : id === "pop" ? new Pop(env) : id === "wheel" ? new Wheel(env) : id === "trail" ? new Trail(env) : id === "copy" ? new Copycat(env) : new Rings(env);
     this.hop = null;
     this.act = { name: "none", t: 0, len: 0 };
     this.at = { x: 0, y: 0 };
@@ -438,7 +484,7 @@ export class Stage {
     z.over = true;
     const n = z.run.got;
     // Every game is worth about the same, however fast its points come.
-    const coins = Math.min(25, Math.round(n * (z.id === "wand" ? 1.5 : z.id === "wheel" || z.id === "rings" || z.id === "pop" ? 0.5 : 1)));
+    const coins = Math.min(25, Math.round(n * (z.id === "copy" ? 3 : z.id === "wand" ? 1.5 : z.id === "wheel" || z.id === "rings" || z.id === "pop" ? 0.5 : 1)));
     if (n > 0) S.amuse(p, 10 + Math.min(20, coins), coins);
     p.rest = Math.max(0, p.rest - 6);
     p.food = Math.max(0, p.food - 3);
@@ -451,7 +497,8 @@ export class Stage {
     if (this.wont(true)) return;
     this.mode = "ball";
     this.ball = { x: 60, vx: -60, r: 0, hits: 0 };
-    this.go(-40, K.FLOOR - 8, true);
+    const walk = walks(this.pet.kind);
+    this.go(walk ? -30 : -40, walk ? 0 : K.FLOOR - 8, !walk);
     this.emit();
   }
 
@@ -468,7 +515,7 @@ export class Stage {
     const trick = this.sp.tricks.find((t) => t.id === id)!;
     this.mode = "lesson";
     this.lesson = { trick, shown: 0, hits: 0, judged: false, done: false, gained: false, gap: 0 };
-    this.go(this.pet.kind === "budgie" && id !== "bell" ? -14 : 0, 0, false, () => {
+    this.go(bird(this.pet.kind) && id !== "bell" ? -14 : 0, 0, false, () => {
       this.dir = 1;
     });
     this.act = { name: "look", t: 0, len: 1.4 };
@@ -503,7 +550,7 @@ export class Stage {
       return;
     }
     const long = this.sp.tricks.find((t) => t.id === id)!.secs;
-    this.go(p.kind === "budgie" && id !== "bell" ? -14 : 0, 0, false, () => {
+    this.go(bird(p.kind) && id !== "bell" ? -14 : 0, 0, false, () => {
       if (id !== "turn") this.dir = 1;
       this.play(id, long);
       if (id === "talk") this.speak(p.word);
@@ -595,7 +642,7 @@ export class Stage {
   private onPet(x: number, y: number) {
     const d = this.den;
     const y0 = d.y + this.at.y;
-    if (this.pet.kind === "budgie") return Math.abs(x - this.at.x) < 52 && y > y0 - 178 && y < y0 + 14;
+    if (bird(this.pet.kind)) return Math.abs(x - this.at.x) < 52 * d.size && y > y0 - 178 * d.size && y < y0 + 14;
     if (this.pet.kind === "fish") return Math.abs(x - this.at.x) < 62 && Math.abs(y - y0) < 44;
     return Math.abs(x - this.at.x) < 78 && y > y0 - d.top - 12 && y < y0 + 12;
   }
@@ -641,6 +688,7 @@ export class Stage {
         this.play("happy", 1.4);
         this.home();
         this.say(this.sp.clean.done);
+        this.learn("clean");
       }
       return;
     }
@@ -708,6 +756,7 @@ export class Stage {
         this.play("drink", 3);
       });
     this.say(perfect ? this.sp.water.good : level > 1 ? "Oops, a bit of a flood. She has fresh water." : level < 0.68 ? "That's only a little water." : "Fresh water. Nearly spilled!");
+    this.learn("water");
   }
 
   private pick(x: number, y: number) {
@@ -751,7 +800,7 @@ export class Stage {
 
   private play(name: string, len: number) {
     if (name === "speak") {
-      this.bubble = { text: this.pet.kind === "dog" ? "Woof!" : "Meow!", t: 1.5 };
+      this.bubble = { text: CALLS[this.pet.kind] ?? "Hello!", t: 1.5 };
       this.audio.chirp();
     }
     this.act = { name, t: 0, len };
@@ -767,7 +816,13 @@ export class Stage {
     if (Math.abs(x - this.at.x) > 3) this.dir = Math.sign(x - this.at.x);
     this.act = { name: "none", t: 0, len: 0 };
     if (fly) this.audio.flap();
-    this.hop = { x0: this.at.x, y0: this.at.y, x1: x, y1: y, t: 0, len: fly ? 0.75 : this.pet.kind === "budgie" ? 0.18 + d / 210 : this.pet.kind === "fish" ? 0.35 + d / 120 : 0.2 + d / 110, fly, then };
+    this.hop = { x0: this.at.x, y0: this.at.y, x1: x, y1: y, t: 0, len: fly ? 0.75 : this.pace(d), fly, then };
+  }
+
+  /** How long she takes to get somewhere: a tortoise ambles, a budgie hops. */
+  private pace(d: number) {
+    const [wait, speed] = ({ budgie: [0.18, 210], parrot: [0.24, 150], fish: [0.35, 120], tortoise: [0.5, 42], pony: [0.4, 62] } as Partial<Record<Kind, [number, number]>>)[this.pet.kind] ?? [0.2, 110];
+    return wait + d / speed;
   }
 
   private hearts(n: number) {
@@ -819,6 +874,7 @@ export class Stage {
       this.toast = "";
       this.emit();
     }
+    this.stepTip(dt);
     if (this.mode === "water") this.stepWater(dt);
     if (this.mode === "ball") this.stepBall(dt);
     if (this.mode === "cups") this.stepCups(dt);
@@ -913,7 +969,8 @@ export class Stage {
     }
     if (this.hop || this.act.name === "happy") return;
     const d = b.x - this.at.x;
-    if (Math.abs(d) < 46) {
+    const slow = walks(this.pet.kind); // the tortoise has a long body, and noses it along
+    if (Math.abs(d) < (slow ? 66 : 46)) {
       this.dir = Math.sign(d) || 1;
       b.vx = this.dir * (150 + Math.random() * 90) * (Math.abs(b.x) > 70 && Math.sign(b.x) === this.dir ? -1 : 1);
       b.hits += 1;
@@ -928,7 +985,7 @@ export class Stage {
         this.home();
         this.say("That's enough for now. She's tired.");
       }
-    } else if (Math.abs(b.vx) < 120) this.go(Math.max(-78, Math.min(78, b.x - Math.sign(d) * 34)), K.FLOOR - 8, false);
+    } else if (Math.abs(b.vx) < 120) this.go(slow ? Math.max(-46, Math.min(46, b.x - Math.sign(d) * 58)) : Math.max(-78, Math.min(78, b.x - Math.sign(d) * 34)), slow ? 0 : K.FLOOR - 8, false);
   }
 
   private stepCups(dt: number) {
@@ -1039,7 +1096,7 @@ export class Stage {
       }
       if (a.name === "turn" && was < a.len * 0.35 && a.t >= a.len * 0.35) this.dir *= -1;
       if (a.name === "turn" && was < a.len * 0.75 && a.t >= a.len * 0.75) this.dir *= -1;
-      if (p.kind === "budgie" && (a.name === "sing" || a.name === "dance") && every(0.4)) this.bits.push({ x: this.at.x + this.dir * 44, y: this.at.y - 140, vx: this.dir * 26, vy: -30, t: 0, life: 1.3, kind: "note" });
+      if (bird(p.kind) && (a.name === "sing" || a.name === "dance") && every(0.4)) this.bits.push({ x: this.at.x + this.dir * 44, y: this.at.y - 140, vx: this.dir * 26, vy: -30, t: 0, life: 1.3, kind: "note" });
       if (a.t >= a.len && this.mode !== "lesson") this.act = { name: "none", t: 0, len: 0 };
       return;
     }
@@ -1056,7 +1113,7 @@ export class Stage {
       return;
     }
     const r = Math.random();
-    if (p.kind !== "budgie") return this.idle(r);
+    if (!bird(p.kind)) return this.idle(r);
     if (r < 0.24) this.play("groom", 2.2);
     else if (r < 0.36) this.play("scratch", 1.2);
     else if (r < 0.56) this.go(Math.round(Math.random() * 100 - 50), 0, false);
@@ -1089,7 +1146,7 @@ export class Stage {
       // Showing off, hoping for a treat.
       const t = known[Math.floor(Math.random() * known.length)]!;
       this.go(0, 0, false, () => this.play(t.id, t.secs));
-    } else if (r < 0.72 && (p.kind === "dog" || p.kind === "cat")) this.play("speak", 1.1);
+    } else if (r < 0.72 && CALLS[p.kind]) this.play("speak", 1.1);
     else if (r < 0.92) this.play("look", 1.8);
     else this.dir *= -1;
   }
@@ -1109,7 +1166,7 @@ export class Stage {
     q.eye = this.blink < 0.13 ? 0 : 1;
     let quick = 11;
 
-    if (p.kind !== "budgie") return this.poseOther(dt, q, a.t < a.len ? a.name : "none", k);
+    if (!bird(p.kind)) return this.poseOther(dt, q, a.t < a.len ? a.name : "none", k);
     if (this.at.y > 20) {
       // On the tray she stands level, tail clear of the floor.
       q.lean = 0.78;
@@ -1171,6 +1228,13 @@ export class Stage {
       q.x += on * 30;
       q.y -= on * 26 + Math.sin(Math.min(1, k * 4) * Math.PI) * 12;
       quick = 24;
+    } else if (act === "wings") {
+      // Both wings held wide, to show them off.
+      const on = Math.min(1, k * 5, (1 - k) * 5);
+      q.open = on;
+      q.flap = Math.sin(a.t * 5) * 0.25 * on;
+      q.head = -0.1;
+      quick = 20;
     } else if (act === "turn") {
       q.y -= Math.abs(Math.sin(k * Math.PI * 2)) * 8;
       quick = 16;
@@ -1233,7 +1297,7 @@ export class Stage {
     o.flap = q.flap;
   }
 
-  /** The same for everyone but the budgie. */
+  /** The same for everyone but the birds. */
   private poseOther(dt: number, q: Pose, act: string, k: number) {
     const p = this.pet;
     const t = this.t;
@@ -1254,7 +1318,7 @@ export class Stage {
       q.head = 0.16 * this.pet_;
       q.hy = 4 * this.pet_;
       if (kind === "dog") q.tail = Math.sin(t * 20) * 0.6 * this.pet_;
-      if (kind === "cat" || kind === "rabbit") q.lie = Math.max(q.lie, 0.7 * this.pet_);
+      if (kind === "cat" || kind === "rabbit" || kind === "guinea") q.lie = Math.max(q.lie, 0.7 * this.pet_);
     }
     const h = this.hop;
     if (h) {
@@ -1264,17 +1328,20 @@ export class Stage {
         q.lean = Math.max(-0.5, Math.min(0.5, (h.y1 - h.y0) / 130)) * this.dir * Math.sin(kk * Math.PI);
       } else {
         q.run = kind === "rabbit" ? 0.8 : 0.55;
-        q.step = t * (kind === "hamster" ? 20 : 11);
+        q.step = t * (({ hamster: 20, guinea: 18, pony: 8, tortoise: 5 } as Partial<Record<Kind, number>>)[kind] ?? 11);
         if (kind === "rabbit") q.y -= Math.abs(Math.sin(kk * Math.PI * Math.max(1, Math.round(Math.abs(h.x1 - h.x0) / 40)))) * 15;
       }
       quick = 26;
     }
     if (p.asleep) {
       q.eye = 0;
-      q.lie = fish ? 0 : 1;
+      const stands = fish || kind === "pony" || kind === "tortoise";
+      q.lie = stands ? 0 : 1;
       q.tail = 0;
-      q.hy = fish ? 0 : 9;
-      q.head = fish ? 0 : 0.24;
+      q.hy = stands ? 0 : 9;
+      q.head = stands ? 0 : 0.24;
+      if (kind === "pony") q.dip = 0.22; // ponies doze on their feet
+      if (kind === "tortoise") q.fluff = 0.85; // tucked into her shell
       q.beak = 0;
       q.squash = Math.sin(t * 1.5) * 0.9;
       if (fish) q.swim = t * 1.6;
@@ -1286,6 +1353,13 @@ export class Stage {
       if (fish) {
         q.lean = 0.4 + Math.sin(t * 0.8) * 0.12;
         q.swim = t * 2.4;
+      } else if (kind === "tortoise") {
+        q.fluff = 0.45;
+        q.tail = 0;
+      } else if (kind === "pony") {
+        q.fluff = 0;
+        q.dip = act === "none" && !h ? 0.36 : q.dip;
+        q.tail = 0;
       } else if (act === "none" && !h) {
         q.lie = 0.85;
         q.hy = 8;
@@ -1331,7 +1405,7 @@ export class Stage {
     if (ak !== this.artKey) {
       this.artKey = ak;
       const res = Math.min(5, this.s * d * 1.1 * Math.max(1, this.den.size));
-      this.art = p.kind === "budgie" ? paintBird(p.colour, young, res) : p.kind === "fish" ? paintFish(p.colour, young, res) : paintBeast(g, p.kind, p.colour, young, res);
+      this.art = p.kind === "budgie" ? paintBird(p.colour, young, res) : p.kind === "fish" ? paintFish(p.colour, young, res) : p.kind === "parrot" ? paintParrot(p.colour, young, res) : p.kind === "tortoise" ? paintTortoise(p.colour, young, res) : paintBeast(g, p.kind, p.colour, young, res);
     }
     if (this.game?.run.draw) {
       g.lineCap = "round";
@@ -1341,7 +1415,8 @@ export class Stage {
     }
     const den = this.den;
     const v: K.View = { ...this.view, counter: den.counter, floor: den.floor };
-    const rk = `${den.counter}${p.wall}${this.w}x${this.h}`;
+    const stable = p.kind === "pony";
+    const rk = `${stable}${den.counter}${p.wall}${this.w}x${this.h}`;
     if (rk !== this.roomKey) {
       this.roomKey = rk;
       const c = this.room ?? document.createElement("canvas");
@@ -1351,7 +1426,8 @@ export class Stage {
       const rg = c.getContext("2d");
       if (rg) {
         rg.setTransform(k, 0, 0, k, (v.w / 2) * k, -v.top * k);
-        K.paintRoom(rg, v, p);
+        if (stable) paintStable(rg, v, p);
+        else K.paintRoom(rg, v, p);
       }
       this.room = c;
     }
@@ -1374,10 +1450,10 @@ export class Stage {
     g.lineCap = "round";
     g.lineJoin = "round";
     g.drawImage(this.room!, -v.w / 2, v.top, v.w, v.bottom - v.top);
-    K.paintSky(g, v, p.clock, this.open);
+    if (!stable) K.paintSky(g, v, p.clock, this.open);
     const bad = this.hazard?.id ?? "";
     const smoke = bad === "pan" ? Math.min(1, 0.35 + this.hazard!.t / 12) : 0;
-    K.drawPan(g, v, smoke, this.t);
+    if (!stable) K.drawPan(g, v, smoke, this.t);
     if (H.onHer(p.kind) && this.mode !== "clean" && p.adopted) H.drawHints(g, p);
     H.drawHome(g, v, p, { t: this.t, night: this.night, tint: this.foodTint, hazard: bad, bell: this.bell, crumbs: this.crumbs > 0, turn: this.wheel });
     const messes = this.mode === "clean" ? this.messes : H.onHer(p.kind) || !p.adopted ? [] : Array.from({ length: Math.min(12, Math.floor((100 - p.clean) / 8)) }, (_, i) => H.messAt(p.kind, i));
@@ -1451,8 +1527,9 @@ export class Stage {
 
   private paintPet(g: Ctx, q: Pose) {
     const { kind } = this.pet;
-    if (kind === "budgie") drawBird(g, this.art as BirdArt, q);
+    if (bird(kind)) drawBird(g, this.art as BirdArt, q);
     else if (kind === "fish") drawFish(g, this.art as FishArt, q);
+    else if (kind === "tortoise") drawTortoise(g, this.art as TortoiseArt, q);
     else drawBeast(g, this.art as BeastArt, q);
   }
 
