@@ -1,26 +1,17 @@
 /** Where each pet lives: on the kitchen floor, in a cage or in a tank, with her toys and what can go wrong there. */
 import { type Ctx, rng } from "./art";
-import { bodyAt, reach, tall } from "./beast";
+import { bodyAt } from "./beast";
+import * as N from "./homes2";
+import { box, bunting, ell, shadow } from "./homes2";
 import * as K from "./kitchen";
 import type { Pet } from "./sim";
 import type { Kind } from "./species";
 import { drawThing } from "./things";
+import { shellAt } from "./tortoise";
 
-export interface Den {
-  counter: number;
-  floor?: number;
-  y: number; // where she stands, or floats
-  size: number;
-  roam: number;
-  top: number; // from her feet up to over her head
-  foodX: number;
-  waterX: number;
-  eatX: number; // where she stands to eat; mirrored to drink
-  cupY: number;
-  clean: { x: number; y: number; z: number };
-}
+export type Den = N.Den;
 
-const beast = (kind: string, size: number, dish: number, y: number) => ({ y, size, top: tall(kind) * size + 6, foodX: -dish, waterX: dish, eatX: Math.min(60, Math.max(-30, reach(kind) * size - dish)) });
+const beast = N.beast;
 export const DENS: Record<Kind, Den> = {
   dog: { counter: -62, floor: 62, roam: 26, cupY: 158, clean: { x: 8, y: 42, z: 1.32 }, ...beast("dog", 1.04, 122, 124) },
   cat: { counter: -62, floor: 62, roam: 52, cupY: 158, clean: { x: 4, y: 58, z: 1.45 }, ...beast("cat", 1.08, 118, 124) },
@@ -28,25 +19,12 @@ export const DENS: Record<Kind, Den> = {
   hamster: { counter: 66, roam: 48, cupY: 154, clean: { x: 0, y: 66, z: 1.18 }, ...beast("hamster", 1.18, 98, 96) },
   fish: { counter: 66, y: 0, size: 0.7, roam: 52, top: 40, foodX: -34, waterX: 40, eatX: -30, cupY: 150, clean: { x: 0, y: 0, z: 1.08 } },
   budgie: { counter: 66, y: 0, size: 1, roam: 50, top: 150, foodX: -K.DISH, waterX: K.DISH, eatX: 2, cupY: 146, clean: { x: 0, y: 52, z: 1.22 } },
+  ...N.DENS2,
 };
 
 /** The tank. */
 export const TANK = { half: 134, top: -128, bed: 98, foot: 116 };
 export const surface = (p: Pet) => TANK.top + 20 + (100 - p.water) * 0.34;
-
-const ell = (g: Ctx, x: number, y: number, rx: number, ry: number, a = 0) => {
-  g.beginPath();
-  g.ellipse(x, y, rx, ry, a, 0, 7);
-  g.fill();
-};
-const box = (g: Ctx, x: number, y: number, w: number, h: number, r: number) => {
-  g.beginPath();
-  g.roundRect(x, y, w, h, r);
-};
-const shadow = (g: Ctx, x: number, y: number, w: number) => {
-  g.fillStyle = "rgba(35,20,8,.24)";
-  ell(g, x, y, w, w * 0.17);
-};
 
 /** Where to tap when something is wrong. The pan and window have their own places. */
 export const SPOTS: Record<string, { x: number; y: number }> = {
@@ -56,6 +34,7 @@ export const SPOTS: Record<string, { x: number; y: number }> = {
   door: { x: 104, y: -8 },
   heater: { x: 112, y: 30 },
   lid: { x: 20, y: -140 },
+  ...N.SPOTS2,
 };
 
 export function drawRing(g: Ctx, id: string, t: number) {
@@ -576,27 +555,6 @@ function tankFront(g: Ctx, p: Pet, t: number, hazard: string, lift: number) {
 
 /* ---------- shared ---------- */
 
-function bunting(g: Ctx, a: number, b: number, y: number, sag: number) {
-  g.strokeStyle = "#f7f1e4";
-  g.lineWidth = 2;
-  g.beginPath();
-  g.moveTo(a, y);
-  g.quadraticCurveTo((a + b) / 2, y + sag * 2, b, y);
-  g.stroke();
-  const n = Math.max(7, Math.round((b - a) / 34));
-  for (let i = 0; i < n; i++) {
-    const t = (i + 0.6) / (n + 0.2);
-    const x = a + (b - a) * t;
-    const yy = y + sag * 4 * t * (1 - t);
-    g.fillStyle = ["#e2574c", "#f3b43f", "#4aa564", "#3f86c6"][i % 4]!;
-    g.beginPath();
-    g.moveTo(x - 9, yy - 1);
-    g.lineTo(x + 9, yy + 1);
-    g.lineTo(x, yy + 18);
-    g.fill();
-  }
-}
-
 /** Everything of hers behind her. */
 export function drawHome(g: Ctx, v: K.View, p: Pet, o: { t: number; night: number; tint: string; hazard: string; bell: number; crumbs: boolean; turn: number }) {
   if (p.kind === "budgie") {
@@ -605,7 +563,16 @@ export function drawHome(g: Ctx, v: K.View, p: Pet, o: { t: number; night: numbe
     K.cageBase(g, p, o.tint);
   } else if (p.kind === "hamster") hamsterHome(g, p, o.tint, o.turn);
   else if (p.kind === "fish") tankBack(g, p, o.t, o.hazard, o.crumbs ? o.tint : "");
-  else {
+  else if (p.kind === "tortoise") N.tableBack(g, p, o);
+  else if (p.kind === "parrot") {
+    N.standBack(g, p, o.t);
+    K.drawBell(g, Math.sin(o.t * 16) * o.bell * 0.5);
+    N.standBase(g, p, o.tint);
+  } else if (p.kind === "pony") N.stable(g, v, p, o);
+  else if (p.kind === "guinea") {
+    if (p.owned.includes("bunting")) bunting(g, -v.w / 2, v.w / 2, Math.max(v.top + 6, -216), 20);
+    N.guineaPen(g, v, p, o);
+  } else {
     if (p.owned.includes("bunting")) bunting(g, -v.w / 2, v.w / 2, Math.max(v.top + 6, -216), 20);
     floorHome(g, v, p, o.tint, o.hazard, o.t);
   }
@@ -616,11 +583,12 @@ export function drawFront(g: Ctx, p: Pet, t: number, hazard: string, lift = 0) {
   if (p.kind === "budgie") K.cageFront(g, p);
   else if (p.kind === "hamster") hamsterFront(g, p, hazard);
   else if (p.kind === "fish") tankFront(g, p, t, hazard, lift);
+  else if (p.kind === "tortoise") N.tableFront(g, p, hazard);
 }
 
 /** Warmth while she's being treated. */
 export function drawCare(g: Ctx, p: Pet) {
-  if (p.kind === "budgie") return K.drawLamp(g);
+  if (p.kind === "budgie" || p.kind === "parrot") return K.drawLamp(g);
   const d = DENS[p.kind];
   const y = d.y - d.top * 0.4;
   const l = g.createRadialGradient(0, y, 10, 0, y, 150);
@@ -633,13 +601,17 @@ export function drawCare(g: Ctx, p: Pet) {
 /* ---------- mess ---------- */
 
 /** Some mess is on her: rub or brush it off her coat. The rest is around her. */
-export const onHer = (k: Kind) => k === "dog" || k === "cat";
+export const onHer = (k: Kind) => k === "dog" || k === "cat" || k === "pony" || k === "tortoise";
 
 export function messAt(k: Kind, i: number): K.Mess {
-  if (k === "budgie") return K.messAt(i);
+  if (k === "budgie" || k === "parrot") return K.messAt(i);
   const r = rng(i * 77 + 5);
   const d = DENS[k];
   if (onHer(k)) {
+    if (k === "tortoise") {
+      const [x, y] = shellAt((i * 0.37) % 1, r() * 1.4 - 0.7);
+      return { x: x * d.size, y: d.y + (y + r() * 34 - 12) * d.size, kind: i % 3, left: 1 };
+    }
     const [x, y] = bodyAt(k, ((i * 0.37) % 1) * 0.94, r() * 1.4 - 0.7);
     return { x: x * d.size, y: d.y + y * d.size + r() * 14 - 4, kind: i % 3, left: 1 };
   }
@@ -649,12 +621,12 @@ export function messAt(k: Kind, i: number): K.Mess {
 }
 
 export function drawMess(g: Ctx, k: Kind, m: K.Mess) {
-  if (k === "budgie") return K.drawMess(g, m);
+  if (k === "budgie" || k === "parrot") return K.drawMess(g, m);
   const r = rng(Math.round(Math.abs(m.x) * 10) + 3);
   g.save();
   g.translate(m.x, m.y);
   g.globalAlpha = Math.max(0, m.left);
-  if (k === "dog") {
+  if (k === "dog" || k === "pony" || k === "tortoise") {
     g.fillStyle = "#4b321e";
     for (let i = 0; i < 6; i++) ell(g, r() * 22 - 11, r() * 14 - 7, 4 + r() * 5, 3 + r() * 3.6, r() * 3);
     g.fillStyle = "rgba(140,100,66,.75)";
@@ -670,7 +642,7 @@ export function drawMess(g: Ctx, k: Kind, m: K.Mess) {
       g.quadraticCurveTo(x + 6 + r() * 5, y - 9 * r(), x + 8 + r() * 8, y + 5 - r() * 12);
       g.stroke();
     }
-  } else if (k === "rabbit") {
+  } else if (k === "rabbit" || k === "guinea") {
     if (m.kind === 2) {
       g.strokeStyle = "#a08a42";
       g.lineWidth = 2;
@@ -711,7 +683,17 @@ export function drawHints(g: Ctx, p: Pet) {
   for (let i = 0; i < n; i++) {
     const x = -130 + ((i * 97) % 260);
     const y = 96 + ((i * 31) % 62);
-    if (p.kind === "dog") {
+    if (p.kind === "tortoise") {
+      g.fillStyle = "rgba(60,38,20,.7)";
+      ell(g, x * 0.9, 98 + (y - 96) * 0.16, 6, 3);
+    } else if (p.kind === "pony") {
+      // Muddy horseshoe prints.
+      g.strokeStyle = "rgba(70,44,24,.75)";
+      g.lineWidth = 4;
+      g.beginPath();
+      g.ellipse(x, y + 8, 8, 5, 0, 0.5, Math.PI * 2 - 0.5);
+      g.stroke();
+    } else if (p.kind === "dog") {
       g.fillStyle = "rgba(70,44,24,.72)";
       ell(g, x, y, 7, 4.4);
       for (let j = -1; j <= 1; j++) ell(g, x + j * 5.5, y - 6 + Math.abs(j) * 1.6, 2.4, 1.8);

@@ -1,5 +1,6 @@
 /** Small pictures of foods, toys and games, on a 38 by 38 square. The buttons and the kitchen share them. */
 import type { Ctx } from "./art";
+import { WILD } from "./things2";
 
 /** A filled shape, or with a width, a line. */
 export type Bit = [d: string, colour: string, width?: number];
@@ -60,6 +61,7 @@ export const THINGS: Record<string, Bit[]> = {
   snail: [["M3 31c0-9 4-8 5-15M3 31h28c3 0 3-4 0-4H12", "#c9a87a", 4], [e(21, 19, 10.500), "#b5703c"], ["M21 19c0-3 5-2 5 1s-5 6-9 2-1-10 5-10 10 6 8 11", "#f0c28c", 2.4], ["M8 16l-3-5M8 16l2-5", "#c9a87a", 1.8]],
   chest: [["M4 19h30v14H4Z", "#8a5a30"], ["M4 18c0-9 5-12 9-12h12c4 0 9 3 9 12Z", "#a66f3c"], [many([[11, 18], [17, 16], [23, 17], [28, 18]], 3.2), "#f6c832"], ["M4 19h30M9 7v26M29 7v26", "#e0b04a", 2.4], ["M16 19h6v7h-6Z", "#e0b04a"]],
   castle: [["M4 35V13h3v3h3v-3h3v8h3V6h3v3h2V6h3v15h3v-8h3v3h3v-3h2v22Z", "#9c93b8"], ["M15 35v-6a4 4 0 0 1 8 0v6Z", "#3f3a55"], ["M8 22v4M30 22v4M19 12v4", "#3f3a55", 2.4]],
+  ...WILD,
 };
 
 /** The same picture on the canvas, its middle at x, y. */
