@@ -6,7 +6,10 @@ import { type BeastArt, drawBeast, paintBeast } from "./beast";
 import { Copycat } from "./copycat";
 import { type FishArt, drawFish, paintFish } from "./fish";
 import { Flight } from "./flight";
+import { FREE, TOO_DARK } from "./free";
 import { tipFor, type Topic } from "./guides";
+import { type Mood, Outing, type Phase, type Tool } from "./outing";
+import { crossPose, nicePose, type Part, partAt, partOf, Strokes } from "./touch";
 import * as H from "./homes";
 import { paintStable } from "./homes2";
 import * as K from "./kitchen";
@@ -45,6 +48,8 @@ export interface Snap {
   score: number;
   game: { id: GameId; got: number; over: boolean; best: number; record: boolean; left: number } | null;
   spilt: boolean;
+  /** Out of the cage: how far it has got, and how she feels. */
+  out: { phase: Phase; tool: Tool; mood: Mood; unsafe: number; treats: number; tired: boolean } | null;
   tip: { topic: Topic; text: string } | null; // something true about the real animal
 }
 
@@ -95,6 +100,7 @@ export class Stage {
   private foodTint = "#d9b45f";
   private tilt = 0;
   private pet_ = 0; // how much she's being stroked right now
+  private strokes = new Strokes();
 
   private toast = "";
   private toastFor = 0;
@@ -167,6 +173,7 @@ export class Stage {
       score: this.ball.hits,
       game: this.game ? { id: this.game.id, got: this.game.run.got, over: this.game.over, best: this.pet.best[this.game.id] ?? 0, record: this.game.record, left: Math.ceil(this.game.run.left ?? 0) } : null,
       spilt: this.pour.level > 1,
+      out: this.game?.run instanceof Outing ? { phase: this.game.run.phase, tool: this.game.run.tool, mood: this.game.run.mood, unsafe: this.game.run.unsafe, treats: this.game.run.treats, tired: this.game.run.tired >= 1 } : null,
       tip: this.tip,
     };
   }
@@ -501,6 +508,7 @@ export class Stage {
     if (id === "ball") return this.startBall();
     if (this.wont(true)) return;
     const { kind } = this.pet;
+    if (id === "out" && (kind === "pony" || kind === "tortoise") && S.isNight(this.pet)) return this.say(TOO_DARK);
     const env: Env = {
       kind,
       size: this.den.size,
@@ -515,7 +523,7 @@ export class Stage {
         g.restore();
       },
     };
-    const run: Play = id === "flight" ? new Flight(env) : id === "fetch" ? new Fetch(env) : id === "run" ? new Runner(env) : id === "wand" ? new Wand(env, this.den.y) : id === "pop" ? new Pop(env) : id === "wheel" ? new Wheel(env) : id === "trail" ? new Trail(env) : id === "copy" ? new Copycat(env) : new Rings(env);
+    const run: Play = id === "out" ? new Outing(env, this.hooks()) : id === "flight" ? new Flight(env) : id === "fetch" ? new Fetch(env) : id === "run" ? new Runner(env) : id === "wand" ? new Wand(env, this.den.y) : id === "pop" ? new Pop(env) : id === "wheel" ? new Wheel(env) : id === "trail" ? new Trail(env) : id === "copy" ? new Copycat(env) : new Rings(env);
     this.hop = null;
     this.act = { name: "none", t: 0, len: 0 };
     this.at = { x: 0, y: 0 };
@@ -525,11 +533,55 @@ export class Stage {
     this.emit();
   }
 
+  /** What happens to her while she is out of the cage. */
+  private hooks() {
+    const p = this.pet;
+    return {
+      say: (text: string, secs?: number) => this.say(text, secs),
+      touch: (x: number, y: number) => this.part(x, y),
+      trust: (n: number) => S.love(p, n),
+      fun: (n: number) => S.amuse(p, n),
+      clock: p.clock,
+      treat: this.sp.treatPic,
+      grown: SIZES[p.style.size] ?? 1,
+    };
+  }
+  /** Which part of her is at a point in the units of her pose: undefined when none is, null when only the flat pet is there. */
+  private part(x: number, y: number): Part | undefined | null {
+    if (!this.puppet.ready) return null;
+    const z = this.puppet.touch(x, y);
+    return z && partOf(this.pet.kind, z.bone, z.high);
+  }
+  /** The buttons while she is out. */
+  outTool(tool: Tool) {
+    if (this.game?.run instanceof Outing) this.game.run.choose(tool);
+    this.audio.tap();
+    this.emit();
+  }
+  letOut() {
+    if (this.game?.run instanceof Outing) this.game.run.letOut();
+    this.emit();
+  }
+  callHome() {
+    if (this.game?.run instanceof Outing) this.game.run.callHome();
+    this.emit();
+  }
+
   /** The game is over, or she was called home early. */
   private finish() {
     const z = this.game!;
     const p = this.pet;
     z.over = true;
+    if (z.run instanceof Outing) {
+      const out = z.run;
+      if (out.phase !== "over") return;
+      S.amuse(p, 12, 5 + Math.min(10, out.got));
+      p.rest = Math.max(0, p.rest - 4 - out.tired * 8);
+      p.food = Math.max(0, p.food - 2);
+      this.learn("touch");
+      S.save(p);
+      return;
+    }
     const n = z.run.got;
     // Every game is worth about the same, however fast its points come.
     const coins = Math.min(25, Math.round(n * (z.id === "copy" ? 3 : z.id === "wand" ? 1.5 : z.id === "wheel" || z.id === "rings" || z.id === "pop" ? 0.5 : 1)));
@@ -747,17 +799,45 @@ export class Stage {
       }
       return;
     }
-    if (this.mode === "home" && this.onPet(x, y) && !this.pet.asleep && this.pet.alive) {
-      this.pet_ = Math.min(1, this.pet_ + d * 0.02);
-      const before = this.pet.fun;
-      S.amuse(this.pet, d * (before < 60 ? 0.05 : 0.012));
-      if (Math.random() < d * 0.02) this.hearts(1);
+    if (this.mode === "home") this.stroke(x, y, d);
+  }
+
+  /** A finger moves over her at home: what she thinks of it depends on where it is. */
+  private stroke(x: number, y: number, d: number) {
+    const p = this.pet;
+    if (!p.alive || p.asleep || this.hop || !this.onPet(x, y)) return;
+    const { size, y: floor } = this.den;
+    const u = (x - this.at.x) / size, v = (y - floor - this.at.y) / size;
+    let part = this.part(u, v);
+    if (part === undefined) return;
+    if (part === null) {
+      const tall = this.den.top / size;
+      part = partAt(p.kind, (u / 60) * this.dir, bird(p.kind) ? (-v + 40) / 130 : -v / tall);
+    }
+    const f = FREE[p.kind];
+    const n = this.strokes.feel(p.kind, part, d / size);
+    if (n === "nice" || n === "fine") {
+      this.pet_ = Math.min(n === "nice" ? 1 : 0.4, this.pet_ + d * 0.02);
+      S.amuse(p, d * (n === "fine" ? 0.01 : p.fun < 60 ? 0.05 : 0.012));
+      if (n === "nice" && Math.random() < d * 0.02) this.hearts(1);
       if (Math.random() < d * 0.004) this.audio.chirp();
+    } else if (n) {
+      if (n === "cross") {
+        this.audio.bad();
+        S.love(p, -2);
+      }
+      this.say(n === "cross" ? f.no : p.kind === "cat" ? f.back : f.like, 5);
+      this.pet_ = 0;
+      // Away from the hand.
+      const { roam } = this.den;
+      if (p.kind === "fish") this.go(x > 0 ? -62 : 62, 46, false);
+      else if (p.kind !== "tortoise" && !(this.mode === "home" && p.ill)) this.go(this.at.x > 0 ? -roam : roam, 0, false);
     }
   }
 
   private lifted(x: number, y: number, moved: number) {
     this.cloth.on = false;
+    this.strokes.lift();
     if (this.game) return this.game.run.lift();
     if (this.mode === "water" && this.pour.on) {
       this.pour.on = false;
@@ -959,6 +1039,7 @@ export class Stage {
     this.crumbs = Math.max(0, this.crumbs - dt);
     this.lid += ((this.act.name === "jump" && this.act.t < this.act.len ? 1 : 0) - this.lid) * Math.min(1, dt * 9);
     this.pet_ = Math.max(0, this.pet_ - dt * 0.7);
+    this.strokes.step(dt);
     this.night += ((p.lights ? (S.isNight(p) ? 0.32 : 0) : 1) - this.night) * Math.min(1, dt * 2.5);
     this.open += ((this.hazard?.id === "window" ? 1 : 0) - this.open) * Math.min(1, dt * 3);
     if ((this.emitIn -= dt) <= 0) this.emit();
@@ -1309,10 +1390,9 @@ export class Stage {
       this.dir = c.x[c.treat]! < -30 ? -1 : c.x[c.treat]! > 30 ? 1 : this.dir;
     }
     if (this.pet_ > 0.05 && act !== "eat" && act !== "drink") {
-      q.head = 0.3 * this.pet_ + 0.05;
-      q.fluff = Math.max(q.fluff, 0.55 * this.pet_);
-      q.eye = Math.min(q.eye, 1 - 0.75 * this.pet_);
+      nicePose(p.kind, q, this.pet_, t);
     }
+    if (!p.asleep) crossPose(p.kind, q, this.strokes.cross, t);
     if (p.asleep) {
       q.fluff = 0.9;
       q.eye = 0;
@@ -1382,12 +1462,9 @@ export class Stage {
       else q.head = 0.3;
     }
     if (this.pet_ > 0.05 && act !== "eat" && act !== "drink") {
-      q.eye = Math.min(q.eye, 1 - 0.8 * this.pet_);
-      q.head = 0.16 * this.pet_;
-      q.hy = 4 * this.pet_;
-      if (kind === "dog") q.tail = Math.sin(t * 20) * 0.6 * this.pet_;
-      if (kind === "cat" || kind === "rabbit" || kind === "guinea") q.lie = Math.max(q.lie, 0.7 * this.pet_);
+      nicePose(kind, q, this.pet_, t);
     }
+    if (!p.asleep && !fish) crossPose(kind, q, this.strokes.cross, t);
     const h = this.hop;
     if (h) {
       const kk = Math.min(1, h.t / h.len);
