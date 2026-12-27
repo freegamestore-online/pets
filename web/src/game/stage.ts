@@ -20,7 +20,10 @@ import { beast } from "./homes2";
 import { breedOf, choices, eyeTint, PLAIN, SIZES, type Style, wearTint } from "./breeds";
 import type { Dress } from "./looks";
 import * as C from "./company";
+import * as F from "./family";
+import * as N from "./nest";
 import * as S from "./sim";
+import { he } from "./words";
 import { type Danger, type Food, type GameId, type Item, type Kind, SPECIES, type Trick } from "./species";
 import { drawThing } from "./things";
 import { drawTortoise, paintTortoise, type TortoiseArt } from "./tortoise";
@@ -35,7 +38,7 @@ interface Bit {
   vy: number;
   t: number;
   life: number;
-  kind: "heart" | "note" | "husk" | "drop" | "z" | "star";
+  kind: "puff" | "heart" | "note" | "husk" | "drop" | "z" | "star";
 }
 
 export interface Snap {
@@ -60,6 +63,8 @@ const ease = (t: number) => t * t * (3 - 2 * t);
 const bird = (k: Kind) => k === "budgie" || k === "parrot";
 const walks = (k: Kind) => k !== "fish" && !bird(k);
 const CALLS: Partial<Record<Kind, string>> = { dog: "Woof!", cat: "Meow!", guinea: "Wheek!", pony: "Neigh!" };
+/** What it sounds like when it is cross with another. */
+const CROSS: Partial<Record<Kind, string>> = { dog: "Grrr!", cat: "Hiss!", rabbit: "Grunt!", hamster: "Squeak!", guinea: "Chatter!", pony: "Squeal!", tortoise: "Hiss!", budgie: "Squawk!", parrot: "Squawk!" };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** What each pet has of her own on the screen: her body, where it is and what it's doing. */
@@ -150,15 +155,21 @@ export class Stage {
   }
 
   private puppet = new Puppet();
-  private get den() {
+  private get den(): H.Den & { mid?: number } {
     const d = H.DENS[this.pet.kind];
     const { kind, breed, mates } = this.pet;
     const n = 1 + mates.length;
     // Close to her for a wash, or in a game of her own, she's as big as when she lives alone.
     const alone = n < 2 || (!this.guest && (this.mode === "clean" || this.mode === "play"));
     const z = (SIZES[this.pet.style.size] ?? 1) * (alone ? 1 : C.shrink(kind, n));
-    const y = d.y + (alone || kind === "fish" ? 0 : C.depth(kind, this.lane, n));
+    const y = d.y + (alone || kind === "fish" ? 0 : C.depth(kind, this.lane, n, this.pet.split));
     if (bird(kind)) {
+      const k = (d.eatX - d.foodX) * z;
+      if (this.pet.split && n > 1 && this.mode === "home") {
+        const [foodX, waterX] = N.bowls(this.pet, this.lane);
+        const slim = kind === "parrot" ? (n > 2 ? 0.8 : 0.92) : 1; // nobody reaches through the bars
+        return { ...d, size: d.size * z * slim, top: d.top * z * slim, foodX, waterX, eatX: foodX + k * slim, mid: (foodX + waterX) / 2, roam: (waterX - foodX) / 2 };
+      }
       const x = K.dishAt(this.pet);
       return { ...d, size: d.size * z, top: d.top * z, foodX: -x, waterX: x, eatX: -x - (d.foodX - d.eatX) * z, roam: n < 2 ? d.roam : x - 10 };
     }
@@ -172,8 +183,10 @@ export class Stage {
     return mates.reduce((n, m) => n + (m.id < id ? 1 : 0), 0);
   }
   /** Where she belongs when nothing is going on. */
-  private get spot() {
+  private get spot(): number {
     const n = 1 + this.pet.mates.length;
+    const { mid } = this.den;
+    if (mid !== undefined) return mid;
     return n < 2 ? 0 : C.place(this.lane, n, this.den.roam);
   }
 
@@ -247,9 +260,10 @@ export class Stage {
     this.as(it.id, () => this.play("look", 1.6));
     this.emit();
   }
-  dressFriend(look: { colour?: string; style?: Partial<Style> }) {
+  dressFriend(look: { colour?: string; style?: Partial<Style>; sex?: S.Sex }) {
     const it = S.newcomer(this.pet);
     if (!it) return;
+    if (look.sex) it.sex = look.sex;
     if (look.colour) it.colour = look.colour;
     if (look.style) it.style = { ...it.style, ...look.style };
     this.audio.tap();
@@ -269,10 +283,10 @@ export class Stage {
     const it = S.newcomer(this.pet);
     if (!it) return;
     this.sendBack();
-    this.befriend({ name, colour: it.colour, style: it.style });
+    this.befriend({ name, colour: it.colour, style: it.style, sex: it.sex });
   }
   /** One more of the same moves in. */
-  befriend(o: { name: string; colour: string; style: Style }) {
+  befriend(o: { name: string; colour: string; style: Style; sex?: S.Sex }) {
     const name = o.name.trim().slice(0, 12) || this.sp.name;
     if (!S.befriend(this.pet, { ...o, name })) return false;
     this.roomKey = "";
@@ -311,7 +325,7 @@ export class Stage {
 
   /** Forward to the big bowls, for one who lives a little further back. */
   private get front() {
-    return this.pet.kind === "fish" ? 0 : H.DENS[this.pet.kind].y - this.den.y;
+    return this.pet.kind === "fish" || this.pet.split ? 0 : H.DENS[this.pet.kind].y - this.den.y;
   }
 
   private stepPlan(dt: number) {
@@ -332,7 +346,9 @@ export class Stage {
     });
     if (!calm || p.food < 12 || p.water < 12) return;
     this.playIn = 9 + Math.random() * 8;
-    this.meet();
+    if (p.split) return;
+    if (F.tense(p)) this.quarrel(false);
+    else this.meet();
   }
   /** Two of them, or all three, do something together. */
   private meet() {
@@ -390,7 +406,7 @@ export class Stage {
     return {
       pet: { ...this.pet },
       mode: this.mode,
-      plea: S.plea(this.pet),
+      plea: he(this.pet.sex, S.plea(this.pet)),
       toast: this.toast,
       hazard: this.hazard?.call ?? null,
       lesson: l ? { trick: l.trick, left: 5 - l.shown, hits: l.hits, done: l.done, gained: l.gained } : null,
@@ -442,7 +458,7 @@ export class Stage {
   }
 
   say(text: string, secs = 3.2) {
-    this.toast = text;
+    this.toast = he(this.pet.sex, text);
     this.toastFor = secs;
     this.emit();
   }
@@ -580,7 +596,7 @@ export class Stage {
   /* ---------- what the buttons do ---------- */
 
   /** Try an animal or a coat before the choice is made. */
-  dress(kind: Kind, look: { breed?: string; colour?: string; style?: Partial<Style> } = {}) {
+  dress(kind: Kind, look: { breed?: string; colour?: string; style?: Partial<Style>; sex?: S.Sex } = {}) {
     const p = this.pet;
     if (p.adopted) return;
     if (p.kind !== kind) {
@@ -604,6 +620,7 @@ export class Stage {
       q.style = { ...PLAIN, wear: q.style.wear };
       this.play("happy", 1.2);
     }
+    if (look.sex) q.sex = look.sex;
     if (look.colour) q.colour = look.colour;
     // Markings and eyes that don't go with this breed or colour are dropped.
     const kept = { ...q.style, ...look.style };
@@ -740,8 +757,8 @@ export class Stage {
     const side = act === "eat" ? -1 : 1;
     const n = p.mates.length;
     this.others((i) => {
-      const { roam } = this.den;
-      const x = fish ? this.den.eatX + (i ? 78 : 42) : bird(p.kind) ? -side * roam * (n < 2 ? 0.42 : i ? 0.98 : 0.3) : -side * roam * (n < 2 ? 0.75 : i ? 1.05 : 0.45);
+      const { roam, foodX, eatX, waterX, mid } = this.den;
+      const x = mid !== undefined ? (act === "eat" ? eatX : waterX - eatX + foodX) : fish ? this.den.eatX + (i ? 78 : 42) : bird(p.kind) ? -side * roam * (n < 2 ? 0.42 : i ? 0.98 : 0.3) : -side * roam * (n < 2 ? 0.75 : i ? 1.05 : 0.45);
       this.go(x, fish ? H.surface(p) + 40 : 0, false, () => {
         this.dir = side;
         this.play(act, secs + 0.4 * i);
@@ -1170,7 +1187,7 @@ export class Stage {
     this.home();
     if (this.pet.kind === "fish") this.play("happy", 1.6);
     else
-      this.go(-this.den.eatX, this.front, false, () => {
+      this.go(this.den.mid === undefined ? -this.den.eatX : this.den.waterX - this.den.eatX + this.den.foodX, this.front, false, () => {
         this.dir = 1;
         this.play("drink", 3);
       });
@@ -1272,6 +1289,7 @@ export class Stage {
       const slept = p.asleep;
       // Looking after her stops the clock: it shouldn't run while the tap does.
       const busy = this.mode === "water" || this.mode === "clean" || !!S.newcomer(p);
+      const was = { fights: p.fights, tense: F.tense(p), born: p.litter, due: S.everyone(p).some((m) => m.due !== undefined), grown: F.grown(p) };
       S.live(p, busy ? 0 : (dt * fast) / S.DAY);
       if (p.id !== lead) this.trade(p.mates.findIndex((m) => m.id === lead));
       if (!p.alive) {
@@ -1286,7 +1304,8 @@ export class Stage {
         this.all(() => this.play("sing", 2.2));
         this.say(`Good morning! It's day ${Math.floor(p.age) + 1} with ${p.name}.`, 4);
       } else if (!slept && p.asleep) this.reset();
-      const poorly = p.alive && S.everyone(p).find((m) => m.ill && !sick.includes(m.id));
+      if (p.alive) this.home_(was);
+      const poorly = p.alive && p.fights === was.fights && S.everyone(p).find((m) => m.ill && !sick.includes(m.id));
       if (poorly) {
         this.audio.squawk();
         this.say(`${poorly.name} isn't well. Open Check-up.`, 6);
@@ -1564,6 +1583,8 @@ export class Stage {
   private stroll() {
     const { size, roam } = this.den;
     const { kind } = this.pet;
+    const { mid } = this.den;
+    if (mid !== undefined) return Math.round(mid + (Math.random() * 2 - 1) * roam);
     if (this.plan.length) return this.at.x; // two of them are busy with each other
     return C.stroll(kind, this.at.x, this.buds.map((b) => b.hop?.x1 ?? b.at.x), roam, (bird(kind) ? 92 : kind === "fish" ? 90 : 130) * size, Math.random);
   }
@@ -1871,6 +1892,7 @@ export class Stage {
       return;
     }
     this.all(() => this.paintArt(g, d));
+    this.paintCubs(d);
     if (this.game?.run.draw) {
       g.lineCap = "round";
       g.lineJoin = "round";
@@ -1944,7 +1966,20 @@ export class Stage {
       if (!alone) this.others((i) => row.push({ i, y: this.den.y + (p.kind === "fish" ? 0 : this.at.y) + (bird(p.kind) ? this.at.x * 0.01 : 0) }));
       row.push({ i: -1, y: den.y + (p.kind === "fish" ? 0 : this.at.y) + (this.mode === "home" ? 0 : 20) });
       row.sort((a, b) => a.y - b.y);
-      for (const { i } of row) this.with(i, () => this.drawHer(g));
+      const { litter } = p;
+      const due = S.everyone(p).find((m) => m.due !== undefined);
+      const nest = !alone && this.mode === "home" && (litter || (due && F.YOUNG[p.kind].eggs));
+      const floor = H.DENS[p.kind].y;
+      const birds = bird(p.kind);
+      if (nest && birds) this.drawFamily(g, floor);
+      if (p.split && birds && this.mode === "home") N.drawBowls(g, p, this.foodTint);
+      row.forEach(({ i }, at) => {
+        this.with(i, () => this.drawHer(g));
+        // The wall stands between one row and the next.
+        if (p.split && !birds && this.mode === "home" && at < row.length - 1) N.drawFence(g, (row[at]!.y + row[at + 1]!.y) / 2 + 2, p.kind === "hamster" || p.kind === "tortoise" ? 34 : p.kind === "pony" ? 62 : 46);
+      });
+      if (p.split && birds && this.mode === "home") N.drawBars(g, p);
+      if (nest && !birds) this.drawFamily(g, floor);
     } else this.drawFarewell(g);
     H.drawFront(g, p, this.t, bad, this.lid);
     if (over)
@@ -1992,6 +2027,161 @@ export class Stage {
     }
   }
 
+  /* ---------- quarrels, the wall and babies ---------- */
+
+  /** The wall goes up or comes down. Up is always safe. */
+  wall(up: boolean) {
+    const p = this.pet;
+    if (!p.mates.length || p.split === up || p.kind === "fish") return;
+    p.split = up;
+    this.plan = [];
+    this.audio.tap();
+    this.roomKey = "";
+    this.settle();
+    this.playIn = 6;
+    this.say(up ? F.APART : "The wall is down. Watch them.", 4);
+    S.save(p);
+  }
+  /** The two who like each other least face each other. In a fight one chases the other away. No one is badly hurt. */
+  private quarrel(fight: boolean) {
+    const p = this.pet;
+    const all = S.everyone(p);
+    if (all.length < 2 || p.kind === "fish") return;
+    const won = all.find((m) => m.id === p.won && fight) ?? all[Math.random() < 0.5 ? 0 : 1]!;
+    const lost = all.find((m) => m.id === p.lost && fight && m !== won) ?? all.find((m) => m !== won)!;
+    let a = 0, b = 0;
+    this.as(won.id, () => (a = this.at.x));
+    this.as(lost.id, () => (b = this.at.x));
+    const { size, roam } = this.den;
+    const nose = bird(p.kind) ? 58 * size : p.kind === "tortoise" ? 80 * size : Math.abs(this.den.eatX - this.den.foodX) * 0.9;
+    const s = a <= b ? 1 : -1;
+    const mid = Math.max(-1, Math.min(1, (a + b) / 2 / Math.max(1, roam))) * Math.max(0, roam - nose);
+    const go = (x: number, fast: number) => () => this.go(x, this.rest_(), false, undefined, fast);
+    const t = 0.15 + Math.max(this.pace(Math.abs(mid - s * nose - a)), this.pace(Math.abs(mid + s * nose - b))) / 1.6;
+    this.later(0, won.id, go(mid - s * nose, 1.6));
+    this.later(0, lost.id, go(mid + s * nose, 1.6));
+    for (const [id, face] of [[won.id, s], [lost.id, -s]] as const)
+      this.later(t, id, () => {
+        this.dir = face as 1 | -1;
+        this.play("look", 1.3);
+        this.idleIn = 3;
+      });
+    const loud = () => {
+      this.play(bird(p.kind) ? "wings" : "speak", 0.8);
+      this.bubble = { text: CROSS[p.kind] ?? "", t: 1.5 };
+      this.audio.squawk();
+    };
+    this.later(t + 1.3, won.id, loud);
+    if (fight) {
+      this.later(t + 1.7, lost.id, () => this.dust());
+      this.later(t + 2.1, lost.id, () => this.dust());
+    }
+    const far = s * Math.max(roam, nose);
+    this.later(t + 2.3, lost.id, go(far, fight ? 2.4 : 1.4));
+    if (fight) this.later(t + 2.5, won.id, go(far - s * nose * 1.7, 2));
+    this.later(t + 4.4, lost.id, () => this.play("look", 1.6));
+  }
+  private dust() {
+    for (let i = 0; i < 12; i++) this.bits.push({ x: this.at.x + Math.random() * 50 - 25, y: this.den.y + this.at.y - Math.random() * this.den.top * 0.7, vx: Math.random() * 60 - 30, vy: -10 - Math.random() * 24, t: 0, life: 0.8 + Math.random() * 0.3, kind: "puff" });
+  }
+  /** What has changed between them since a moment ago. */
+  private home_(was: { fights: number; tense: boolean; born?: F.Litter; due: boolean; grown: boolean }) {
+    const p = this.pet;
+    const y = F.YOUNG[p.kind];
+    if (p.fights > was.fights) {
+      if (this.mode !== "home") this.home();
+      this.plan = [];
+      this.quarrel(true);
+      this.audio.squawk();
+      this.say(F.FIGHT, 8);
+      this.due = null;
+      S.save(p);
+    } else if (F.tense(p) && !was.tense) {
+      if (this.mode === "home") {
+        this.plan = [];
+        this.quarrel(false);
+      }
+      this.say(F.WARNING, 6);
+    } else if (p.litter && !was.born) {
+      const mum = S.everyone(p).find((m) => m.id === p.litter!.mum);
+      const n = p.litter.size;
+      this.audio.warble();
+      this.hearts(6);
+      this.say(n === 1 ? `${mum?.name ?? p.name} has a ${y.baby}!` : `${mum?.name ?? p.name} has ${n} ${y.babies}!`, 6);
+      this.due = "family";
+      S.save(p);
+    } else if (!was.due && !p.litter) {
+      const mum = S.everyone(p).find((m) => m.due !== undefined);
+      if (!mum) return;
+      this.say(y.eggs ? `${mum.name} has laid eggs.` : `${mum.name} is going to have babies.`, 6);
+      this.due = "family";
+    } else if (F.grown(p) && !was.grown) this.say(`The ${p.litter!.coats.length === 1 ? y.baby : y.babies} can go to new homes now.`, 6);
+  }
+  rehome() {
+    if (!F.rehome(this.pet)) return;
+    this.audio.good();
+    S.save(this.pet);
+    this.emit();
+  }
+  operate() {
+    if (!F.fix(this.pet)) return;
+    this.audio.good();
+    this.say(`${this.pet.name} is back from the vet. Let her rest.`, 5);
+    S.save(this.pet);
+  }
+
+  private cubs: { doll: Puppet; pic: HTMLCanvasElement; key: string; art: Body["art"] }[] = [];
+  /** The babies are drawn small, two pictures for all of them, each brought up to date in turn. */
+  private paintCubs(d: number) {
+    const l = this.pet.litter;
+    if (!l || this.mode !== "home") return;
+    const p = this.pet;
+    const coats = [...new Set(l.coats)];
+    for (let i = 0; i < 2; i++) {
+      const colour = coats[i % coats.length]!;
+      const cub = (this.cubs[i] ??= { doll: new Puppet(), pic: document.createElement("canvas"), key: "", art: null });
+      const key = `${p.kind}${p.breed}${colour}cub`;
+      if (cub.key !== key) {
+        cub.key = key;
+        const dress: Dress = { breed: p.breed, colour, mark: "", eye: eyeTint(p.kind, ""), wear: undefined };
+        cub.doll.want(p.kind, dress, true, key);
+        cub.art = this.flat(this.g!, dress, true, Math.min(3, this.s * d));
+        cub.pic.width = cub.pic.height = 0;
+      }
+      if (cub.pic.width && Math.floor(this.t * 14) % 2 !== i) continue;
+      const k = Math.min(2.2, this.s * d * 0.62);
+      const side = Math.round(300 * k);
+      if (cub.pic.width !== side) cub.pic.width = cub.pic.height = side;
+      const g = cub.pic.getContext("2d");
+      if (!g) continue;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, side, side);
+      g.setTransform(k, 0, 0, k, side / 2, side * 0.72);
+      const up = l.age / F.YOUNG[p.kind].grow > 0.45;
+      const q = N.cubPose(p.kind, up, this.t, i);
+      if (cub.doll.here < 1) this.paintFlat(g, q, cub.art);
+      cub.doll.paint(g, q, this.t);
+    }
+  }
+  private drawFamily(g: Ctx, floor: number) {
+    const p = this.pet;
+    const l = p.litter;
+    N.drawNest(g, p.kind, floor, "back");
+    if (!l) N.drawEggs(g, p.kind, floor, 4);
+    else
+      N.babies(p.kind, floor, l, this.t).forEach((b, i) => {
+        const pic = this.cubs[i % 2]?.pic;
+        if (!pic?.width) return;
+        const w = 300 * b.s;
+        g.save();
+        g.translate(b.x, b.y);
+        if (p.kind === "fish" && b.face !== (i % 2 ? -1 : 1)) g.scale(-1, 1);
+        g.drawImage(pic, -w / 2, -w * 0.72, w, w);
+        g.restore();
+      });
+    N.drawNest(g, p.kind, floor, "front");
+  }
+
   private drawHer(g: Ctx) {
     const { den } = this;
     const { kind } = this.pet;
@@ -2033,8 +2223,13 @@ export class Stage {
       const res = Math.min(5, this.s * d * 1.1 * Math.max(1, this.den.size));
       const dress: Dress = { breed: p.breed, colour: p.colour, mark: p.style.mark, eye: eyeTint(p.kind, p.style.eyes), wear: wearTint(p.style.wear) || undefined };
       this.puppet.want(p.kind, dress, young, `${p.kind}${p.breed}${p.colour}${Object.values(p.style)}${young}`);
-      this.art = p.kind === "budgie" ? paintBird(dress, young, res) : p.kind === "fish" ? paintFish(dress, young, res) : p.kind === "parrot" ? paintParrot(dress, young, res) : p.kind === "tortoise" ? paintTortoise(dress, young, res) : paintBeast(g, p.kind, dress, young, res);
+      this.art = this.flat(g, dress, young, res);
     }
+  }
+
+  private flat(g: Ctx, dress: Dress, young: boolean, res: number) {
+    const p = this.pet;
+    return p.kind === "budgie" ? paintBird(dress, young, res) : p.kind === "fish" ? paintFish(dress, young, res) : p.kind === "parrot" ? paintParrot(dress, young, res) : p.kind === "tortoise" ? paintTortoise(dress, young, res) : paintBeast(g, p.kind, dress, young, res);
   }
 
   private paintPet(g: Ctx, q: Pose) {
@@ -2049,12 +2244,12 @@ export class Stage {
   }
 
   /** The pet as she was before 3D: for a phone that can't draw it, and while the 3D one is being made. */
-  private paintFlat(g: Ctx, q: Pose) {
+  private paintFlat(g: Ctx, q: Pose, art: Body["art"] = this.art) {
     const { kind } = this.pet;
-    if (bird(kind)) drawBird(g, this.art as BirdArt, q);
-    else if (kind === "fish") drawFish(g, this.art as FishArt, q);
-    else if (kind === "tortoise") drawTortoise(g, this.art as TortoiseArt, q);
-    else drawBeast(g, this.art as BeastArt, q);
+    if (bird(kind)) drawBird(g, art as BirdArt, q);
+    else if (kind === "fish") drawFish(g, art as FishArt, q);
+    else if (kind === "tortoise") drawTortoise(g, art as TortoiseArt, q);
+    else drawBeast(g, art as BeastArt, q);
   }
 
   private drawBall(g: Ctx) {
@@ -2178,6 +2373,13 @@ export class Stage {
       g.lineTo(4, -10);
       g.quadraticCurveTo(9, -8, 9, -2);
       g.stroke();
+    } else if (b.kind === "puff") {
+      const r = 9 + k * 15;
+      const dust = g.createRadialGradient(0, 0, 1, 0, 0, r);
+      dust.addColorStop(0, "rgba(236,226,208,.85)");
+      dust.addColorStop(1, "rgba(236,226,208,0)");
+      g.fillStyle = dust;
+      g.fillRect(-r, -r, r * 2, r * 2);
     } else if (b.kind === "z") {
       g.fillStyle = "#e9edff";
       g.font = `800 ${13 + k * 10}px Manrope, sans-serif`;
