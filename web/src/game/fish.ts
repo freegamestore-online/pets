@@ -1,4 +1,5 @@
 /** The goldfish: scales, a deep body and a long tail that never stops moving. Her middle is at x, y. */
+import type { Dress } from "./looks";
 import { type Ctx, type Pose, rng, type Sprite, sprite, stamp } from "./art";
 
 interface Look {
@@ -13,6 +14,8 @@ interface Look {
 export const FISH: Record<string, Look> = {
   gold: { back: "#e65a12", side: "#ff9a2b", belly: "#ffd58a", fin: "#ff8a24", edge: "#ffd9a0" },
   ruby: { back: "#d9361f", side: "#f4573a", belly: "#fff3ea", fin: "#fbd9cd", edge: "#ffffff", patch: "#fff6ef" },
+  redcap: { back: "#e9e2da", side: "#fbf7f1", belly: "#ffffff", fin: "#f4efe8", edge: "#ffffff" },
+  bronze: { back: "#3d2c17", side: "#7a5a2e", belly: "#c49a55", fin: "#6b4d26", edge: "#a98148" },
   lemon: { back: "#e8a50f", side: "#ffd640", belly: "#fff5bd", fin: "#ffd65a", edge: "#fff6c8" },
   ink: { back: "#1f1d27", side: "#494755", belly: "#8b8797", fin: "#35333f", edge: "#6d6a7a" },
   calico: { back: "#5f86ad", side: "#9cbfdc", belly: "#f3f1ec", fin: "#c9dbe8", edge: "#ffffff", patch: "#f08a3c", spots: "#262a38" },
@@ -22,11 +25,13 @@ export interface FishArt {
   look: Look;
   body: Sprite;
   young: boolean;
+  breed: string;
+  long: number;
 }
 
 const OUTLINE = "M66 -2C62 -20 40 -36 10 -37C-18 -37 -42 -22 -58 -5C-60 -2 -60 4 -58 7C-42 24 -20 37 8 36C38 35 60 18 66 4C67 2 67 0 66 -2Z";
 
-export function paintFish(colour: string, young: boolean, k: number): FishArt {
+export function paintFish({ breed, colour, mark }: Dress, young: boolean, k: number): FishArt {
   const c = FISH[colour] ?? FISH.gold!;
   const body = sprite(-66, -46, 140, 92, k, (g) => {
     const p = new Path2D(OUTLINE);
@@ -113,7 +118,7 @@ export function paintFish(colour: string, young: boolean, k: number): FishArt {
     g.fill();
     g.restore();
   });
-  return { look: c, body, young };
+  return { look: c, body, young, breed, long: mark === "long" ? 1.42 : 1 };
 }
 
 /** A fin as a fan of rays from its root, each ray's tip moved by the water. */
@@ -172,16 +177,28 @@ export function drawFish(g: Ctx, a: FishArt, q: Pose) {
   const beat = Math.sin(w);
   const lag = Math.sin(w - 1.1);
   // Tail: two long lobes.
-  const reach = 62 * (1 - Math.abs(beat) * 0.16);
+  const fancy = a.breed !== "";
+  const L = a.long;
+  if (fancy) g.scale(0.94, 1.14);
+  const reach = 62 * L * (fancy ? 0.92 : 1) * (1 - Math.abs(beat) * 0.16);
   const lobes = (dy: number): [number, number][] =>
     [0, 1, 2, 3, 4].map((i) => {
       const t = i / 4;
-      return [-56 - reach * (1 - t * 0.44), dy * (44 - t * 38) * clamp + lag * 9 * (1 - t * 0.5)];
+      return [-56 - reach * (1 - t * 0.44), dy * (44 - t * 38) * clamp * (0.6 + L * 0.4) + lag * 9 * L * (1 - t * 0.5)];
     });
+  if (fancy) {
+    // The second half of a double tail, spread behind the first.
+    const far = (dy: number) => lobes(dy).map(([x, y]): [number, number] => [x * 0.9 - 4, y * 1.18 + dy * 13]);
+    g.save();
+    g.globalAlpha = 0.8;
+    fin(g, c, [[-48, -14], [-54, 0]], far(-1));
+    fin(g, c, [[-48, 14], [-54, 2]], far(1));
+    g.restore();
+  }
   fin(g, c, [[-52, -8], [-54, 4]], lobes(-1));
   fin(g, c, [[-52, 9], [-54, -2]], lobes(1));
   // Back fin and the two under her.
-  const back: [number, number][] = [0, 1, 2, 3, 4, 5].map((i) => [22 - i * 13 - lag * 2 - 6, -34 - (31 - i * 3.4) * clamp * (i === 0 ? 0.72 : 1) + beat * i * 0.6]);
+  const back: [number, number][] = [0, 1, 2, 3, 4, 5].map((i) => [22 - i * 13 - lag * 2 - 6, -34 - (31 - i * 3.4) * (0.4 + L * 0.6) * clamp * (i === 0 ? 0.72 : 1) + beat * i * 0.6]);
   fin(g, c, [[25, -34], [-30, -28]], back, 0.1);
   fin(g, c, [[-22, 28], [-38, 19]], [0, 1, 2, 3].map((i) => [-32 - i * 7 + lag * 3, 28 + (24 - i * 5) * clamp]));
   fin(g, c, [[12, 34], [0, 34]], [0, 1, 2, 3].map((i) => [6 - i * 8 + lag * 3, 34 + (20 - i * 3) * clamp]));
@@ -189,6 +206,20 @@ export function drawFish(g: Ctx, a: FishArt, q: Pose) {
   g.scale(1, 1 + q.squash * 0.02);
   stamp(g, a.body);
   g.restore();
+  if (a.breed === "oranda") {
+    // Her cap of soft bumps.
+    const col = c === FISH.redcap ? "#dd3d24" : c.back;
+    const lit = c === FISH.redcap ? "#f5745a" : c.side;
+    for (const [x, y, r] of [[22, -30, 9], [33, -31, 10], [44, -27, 10], [54, -19, 9], [28, -23, 9], [40, -20, 9], [58, -10, 6], [30, -13, 7]] as const) {
+      const b = g.createRadialGradient(x - r * 0.3, y - r * 0.45, 1, x, y, r);
+      b.addColorStop(0, lit);
+      b.addColorStop(1, col);
+      g.fillStyle = b;
+      g.beginPath();
+      g.arc(x, y, r, 0, 7);
+      g.fill();
+    }
+  }
   // Mouth.
   const o = Math.max(0.12, q.beak);
   g.fillStyle = "#5a1d14";
@@ -198,6 +229,21 @@ export function drawFish(g: Ctx, a: FishArt, q: Pose) {
   g.strokeStyle = c.side;
   g.lineWidth = 3.4;
   g.stroke();
+  g.save();
+  if (a.breed === "moor") {
+    // Her eyes stand out from her head on domes.
+    const dome = g.createRadialGradient(44, -14, 2, 47, -9, 17);
+    dome.addColorStop(0, c.belly);
+    dome.addColorStop(0.5, c.side);
+    dome.addColorStop(1, c.back);
+    g.fillStyle = dome;
+    g.beginPath();
+    g.arc(47, -10, 16, 0, 7);
+    g.fill();
+    g.translate(47, -9);
+    g.scale(1.3, 1.3);
+    g.translate(-47, 8);
+  }
   // Eye.
   g.fillStyle = "#fff4d6";
   g.beginPath();
@@ -225,6 +271,7 @@ export function drawFish(g: Ctx, a: FishArt, q: Pose) {
     g.fillRect(36, -19, 24, 20 * (1 - q.eye) * 0.62);
     g.restore();
   }
+  g.restore();
   // Side fin, paddling.
   const f = Math.sin(w * 0.7) * 0.5 + q.foot * 0.8;
   fin(g, c, [[22, 8], [18, 17]], [0, 1, 2, 3].map((i) => [2 - i * 3 + f * 4, 12 + i * 7 * clamp + f * 9]));

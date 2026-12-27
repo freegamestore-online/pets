@@ -1,4 +1,5 @@
 /** Paints the parrot: she perches and flies as the budgie does, with a big hooked beak and plumage of her own. */
+import type { Dress } from "./looks";
 import { type BirdArt, BODY, type Ctx, down, feather, HEAD, type Pose, rng, sprite } from "./art";
 
 interface Look {
@@ -24,6 +25,9 @@ export const PARROT: Record<string, Look> = {
   green: { body: ["#93d85e", "#4fae3d", "#26742d"], head: ["#ffe45c", "#f1c52d", "#6fb23c"], wing: ["#4fae3d", "#3a9738", "#24507e"], rim: "#a9dc74", tail: "#3f9a38", tailEdge: "#c7dd5a", bare: "#e8ecdf", beak: ["#f1e2c4", "#d3b88c", "#7f6747"], iris: "#ef9a3a", long: 0.85 },
   pink: { body: ["#f9a9b8", "#e97c95", "#b24f6b"], head: ["#fdd3d6", "#f5b0b9", "#df8397"], wing: ["#c3c8cf", "#a4aab3", "#767c87"], rim: "#e2e5e9", tail: "#8b919b", tailEdge: "#c9cdd4", bare: "#e8c3c0", crest: "#fbd9db", beak: ["#fbf3e6", "#e2d4bf", "#9c8b74"], iris: "#4a2622", long: 0.8 },
 };
+PARROT.timneh = { ...PARROT.grey!, body: ["#9da1a9", "#777c85", "#494d56"], head: ["#b5b9c0", "#898e97", "#575b64"], wing: ["#6d717a", "#5a5e67", "#3b3f47"], rim: "#969ba4", tail: "#5e2632", tailEdge: "#8d4450", beak: ["#cdb39a", "#6b5a52", "#1c181a"] };
+PARROT.bluefront = { ...PARROT.green!, head: ["#7cc6ea", "#f3cf3a", "#5fae3c"], crest: undefined };
+PARROT.white = { ...PARROT.pink!, body: ["#ffffff", "#f3f1ec", "#c9c6c0"], head: ["#ffffff", "#f6f4ef", "#d5d2cb"], wing: ["#fbfaf6", "#efece5", "#d3cfc6"], rim: "#ffffff", tail: "#efeadd", tailEdge: "#fff6cf", bare: "#eef0f2", crest: "#f2d64a", beak: ["#5a5558", "#2e2a2d", "#141214"], iris: "#2a1a14" };
 
 type Art = BirdArt & { look: Look };
 
@@ -126,7 +130,7 @@ function paintOpen(g: Ctx, p: Look) {
 }
 
 function paintHead(g: Ctx, p: Look, rnd: () => number) {
-  if (p.crest) for (let i = 0; i < 6; i++) feather(g, 14 - i * 6, -158 + i * 2.4, 22 - i, 10, -1.75 - i * 0.24, "#ffffff", p.crest, 1, 0.6);
+  if (p.crest) for (let i = 0; i < 6; i++) feather(g, 12 - i * 6, -156 + i * 2.4, 36 - i * 2.2, 11, -1.72 - i * 0.24, "#ffffff", p.crest, 1, 0.6);
   const path = plumed(g, HEAD, p.head, [-42, -176, 92, 98], 900, rnd, 16, -150, 60);
   g.save();
   g.clip(path);
@@ -252,7 +256,7 @@ function face(g: Ctx, art: BirdArt, q: Pose) {
   g.restore();
 }
 
-export function paintParrot(colour: string, young: boolean, k: number): Art {
+export function paintParrot({ colour, wear }: Dress, young: boolean, k: number): Art {
   const look = PARROT[colour] ?? PARROT.red!;
   const rnd = rng(11);
   return {
@@ -261,6 +265,7 @@ export function paintParrot(colour: string, young: boolean, k: number): Art {
     wing: sprite(-84, -124, 130, 190, k, (g) => paintWing(g, look)),
     open: sprite(-105, -130, 135, 165, k, (g) => paintOpen(g, look)),
     head: sprite(-46, -196, 100, 122, k, (g) => paintHead(g, look, rnd)),
+    ring: wear,
     cheek: look.bare ?? look.head[0],
     eye: look.iris,
     young,
