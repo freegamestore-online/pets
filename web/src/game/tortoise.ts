@@ -1,4 +1,5 @@
 /** Paints the tortoise: a domed shell painted once, with the head, legs and tail that come and go under it. */
+import type { Dress } from "./looks";
 import { type Ctx, type Pose, rng, type Sprite, sprite, stamp } from "./art";
 
 type P = [number, number];
@@ -8,6 +9,8 @@ interface Look {
   rim: string;
   skin: [string, string, string];
   star?: boolean;
+  spots?: number; // how strong her markings are
+  flare?: boolean; // a frill round the back of her shell
 }
 
 export const TORTOISE: Record<string, Look> = {
@@ -23,7 +26,9 @@ export interface TortoiseArt {
   head: Sprite;
   look: Look;
   young: boolean;
+  shape: [number, number];
 }
+const SHAPE: Record<string, [number, number]> = { horsfield: [0.93, 0.9], spur: [1.02, 1.06], marginated: [1.12, 1.0] };
 
 const SCALE = 1.06;
 const DOME = "M-84 -30 C-86 -74 -48 -112 2 -112 C50 -112 82 -78 82 -36 C84 -28 78 -23 70 -22 C30 -14 -36 -13 -72 -20 C-82 -22 -85 -26 -84 -30 Z";
@@ -71,8 +76,8 @@ function plate(g: Ctx, pts: P[], c: Look, rnd: () => number) {
     g.fillStyle = c.plate;
     g.fill();
   } else {
-    ring(0.36);
-    g.globalAlpha = 0.72;
+    ring(0.24 + 0.12 * (c.spots ?? 1));
+    g.globalAlpha = Math.min(0.95, 0.72 * (c.spots ?? 1));
     g.fillStyle = c.plate;
     g.fill();
     g.globalAlpha = 1;
@@ -93,6 +98,32 @@ function plate(g: Ctx, pts: P[], c: Look, rnd: () => number) {
 function paintShell(g: Ctx, c: Look) {
   const rnd = rng(4);
   const path = new Path2D(DOME);
+  if (c.flare) {
+    // Scalloped plates sweep out behind her.
+    for (const [x, y, r] of [[-74, -25, 0.12], [-79, -34, 0.42]] as const) {
+      g.save();
+      g.translate(x, y);
+      g.rotate(r);
+      g.scale(0.8, 1.05);
+      g.fillStyle = c.rim;
+      g.strokeStyle = c.shell[2];
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(6, -9);
+      g.quadraticCurveTo(-20, -9, -27, 5);
+      g.quadraticCurveTo(-13, 10, 8, 8);
+      g.closePath();
+      g.fill();
+      g.stroke();
+      g.fillStyle = c.shell[2];
+      g.beginPath();
+      g.moveTo(5, -7);
+      g.quadraticCurveTo(-10, -6, -15, 2);
+      g.lineTo(5, 2);
+      g.fill();
+      g.restore();
+    }
+  }
   g.fillStyle = c.shell[2];
   g.fill(path);
   g.save();
@@ -197,12 +228,14 @@ function limb(g: Ctx, c: Look, x: number, y: number, fx: number, fy: number, w: 
   g.restore();
 }
 
-export function paintTortoise(colour: string, young: boolean, k: number): TortoiseArt {
-  const look = TORTOISE[colour] ?? TORTOISE.honey!;
+export function paintTortoise({ breed, colour, mark }: Dress, young: boolean, k: number): TortoiseArt {
+  const base = TORTOISE[colour] ?? TORTOISE.honey!;
+  const look: Look = { ...base, flare: breed === "marginated", spots: mark === "bold" ? 1.4 : mark === "soft" ? 0.45 : 1 };
   return {
     look,
     young,
-    shell: sprite(-92, -120, 184, 114, k, (g) => paintShell(g, look)),
+    shape: SHAPE[breed] ?? [1, 1],
+    shell: sprite(-112, -120, 204, 114, k, (g) => paintShell(g, look)),
     head: sprite(-36, -42, 112, 80, k, (g) => paintHead(g, look)),
   };
 }
@@ -223,7 +256,7 @@ export function drawTortoise(g: Ctx, a: TortoiseArt, q: Pose) {
   g.beginPath();
   g.ellipse(4 * turn, 2 + high, 96 * size * Math.abs(turn), 8 * size, 0, 0, 7);
   g.fill();
-  g.scale(turn * size, size * (1 - q.squash * 0.02));
+  g.scale(turn * size * a.shape[0], size * a.shape[1] * (1 - q.squash * 0.02));
   const up = q.rear;
   g.save();
   // Reaching up she rocks back on her hind legs.

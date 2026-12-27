@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { breedOf } from "../game/breeds";
 import { GUIDES, SOURCES, type Topic, TOPICS } from "../game/guides";
 import { type Kind, SPECIES } from "../game/species";
 import { Icon, type IconName, Sheet } from "./bits";
@@ -6,10 +7,11 @@ import { Icon, type IconName, Sheet } from "./bits";
 const PICTURE: Record<Topic, IconName> = { food: "food", water: "water", home: "home", clean: "clean", play: "play", health: "check" };
 
 /** How to look after the real animal: six short pages, one for each thing she needs. */
-export function GuideSheet({ kind, start, onClose }: { kind: Kind; start: Topic; onClose: () => void }) {
+export function GuideSheet({ kind, breed = "", start, onClose }: { kind: Kind; breed?: string; start: Topic; onClose: () => void }) {
   const [topic, setTopic] = useState(start);
   const g = GUIDES[kind];
   const sp = SPECIES[kind];
+  const own = breedOf(kind, breed);
   return (
     <Sheet title={`${sp.label} care guide`} onClose={onClose}>
       <div className="mb-2 grid shrink-0 grid-cols-6 gap-1 rounded-xl bg-panel p-0.5" role="group" aria-label="Pages">
@@ -26,6 +28,7 @@ export function GuideSheet({ kind, start, onClose }: { kind: Kind; start: Topic;
             <li key={line} className="flex gap-2"><span aria-hidden="true" className="mt-[7px] h-2 w-2 shrink-0 rounded-full bg-accent" />{line}</li>
           ))}
         </ul>
+        {own.notes[topic] && <p className="rounded-xl border-2 border-accent px-2.5 py-1.5"><b>{own.name}:</b> {own.notes[topic]}</p>}
         {topic === "food" && <p className="rounded-xl border-2 border-danger px-2.5 py-1.5"><b>Never feed her:</b> {g.never} If she eats something bad, tell a grown-up and ring a vet straight away.</p>}
         {topic === "health" && (
           <>
