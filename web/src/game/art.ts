@@ -461,6 +461,12 @@ export interface Pose {
   run: number; // how fast her legs go
   step: number; // where they are
   swim: number; // tail beat
+  /** In 3D only: where she looks, in radians, when it is neither side. */
+  turn?: number;
+  /** In 3D only: her head turned to us, in radians. */
+  look?: number;
+  /** In 3D only: fast asleep, 0 to 1. */
+  doze?: number;
 }
 
 export const POSE: Pose = { x: 0, y: 0, face: 1, lean: 0, head: 0, hx: 0, hy: 0, fluff: 0, open: 0, flap: 0, eye: 1, beak: 0, foot: 0, tail: 0, squash: 0, sit: 0, lie: 0, rear: 0, dip: 0, roll: 0, run: 0, step: 0, swim: 0 };

@@ -52,13 +52,13 @@ export function bunting(g: Ctx, a: number, b: number, y: number, sag: number) {
     g.fill();
   }
 }
-export const beast = (kind: string, size: number, dish: number, y: number, breed = "") => ({ y, size, top: tall(kind, breed) * size + 6, foodX: -dish, waterX: dish, eatX: Math.min(60, Math.max(-30, reach(kind, breed) * size - dish)) });
+export const beast = (kind: string, size: number, dish: number, y: number, breed = "", doll: { reach?: number; tall?: number } = {}) => ({ y, size, top: (doll.tall ?? tall(kind, breed)) * size + 6, foodX: -dish, waterX: dish, eatX: Math.min(60, Math.max(-30, (doll.reach ?? reach(kind, breed)) * size - dish)) });
 
 type More = "guinea" | "tortoise" | "parrot" | "pony";
 export const DENS2: Record<More, Den> = {
   guinea: { counter: -62, floor: 62, roam: 48, cupY: 158, clean: { x: 0, y: 96, z: 1.16 }, ...beast("guinea", 1.12, 116, 124) },
   tortoise: { counter: 66, y: 92, size: 0.76, roam: 34, top: 110, foodX: -112, waterX: 112, eatX: -34, cupY: 154, clean: { x: 0, y: 40, z: 1.4 } },
-  parrot: { counter: 66, y: 0, size: 1.08, roam: 48, top: 160, foodX: -K.DISH, waterX: K.DISH, eatX: 0, cupY: 146, clean: { x: 0, y: 52, z: 1.22 } },
+  parrot: { counter: 66, y: 0, size: 1.08, roam: 48, top: 160, foodX: -K.DISH, waterX: K.DISH, eatX: 4, cupY: 146, clean: { x: 0, y: 52, z: 1.22 } },
   pony: { counter: -40, floor: 58, roam: 16, cupY: 158, clean: { x: 4, y: 20, z: 1.16 }, ...beast("pony", 1.12, 122, 134) },
 };
 export const SPOTS2: Record<string, { x: number; y: number }> = {
