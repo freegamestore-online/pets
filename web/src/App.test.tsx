@@ -1,24 +1,152 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
-import App from "./App";
-import { ROUNDS } from "./lib/orbs";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { fresh, type Pet } from "./game/sim";
+import { KINDS, SPECIES } from "./game/species";
 
-describe("App", () => {
-  beforeEach(() => localStorage.clear());
+let frame: FrameRequestCallback = () => {};
+let now = 0;
+let root: Root;
+let box: HTMLElement;
 
-  it("opens on the start screen", () => {
-    render(<App />);
-    expect(screen.getByRole("button", { name: /^play$/i })).toBeTruthy();
+/** Enough of a canvas for the drawing code to run without a browser. */
+const pen: unknown = new Proxy({} as Record<string, unknown>, {
+  get: (t, k: string) =>
+    t[k] ??
+    (k === "getImageData" || k === "createImageData"
+      ? (...a: number[]) => ({ data: new Uint8ClampedArray(a.at(-1)! * a.at(-2)! * 4) })
+      : k === "measureText"
+        ? () => ({ width: 40 })
+        : /^create/.test(k)
+          ? () => ({ addColorStop() {}, setTransform() {} })
+          : () => undefined),
+  set: (t, k: string, v) => {
+    t[k] = v;
+    return true;
+  },
+});
+
+const run = (seconds: number) =>
+  act(async () => {
+    for (let i = 0; i < seconds * 20; i++) frame((now += 50));
   });
+const button = (name: string) => {
+  const all = [...box.querySelectorAll("button")];
+  const hit = all.find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").startsWith(name));
+  if (!hit) throw new Error(`No button ${name}: ${all.map((b) => b.getAttribute("aria-label") ?? b.textContent).join(" | ")}`);
+  return hit;
+};
+const press = (name: string) => act(async () => button(name).click());
+const pet = (key = "pets-tab") => JSON.parse(localStorage.getItem(key)!) as Pet;
 
-  it("plays through every orb and shows the result screen", () => {
-    render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /^play$/i }));
-    for (let i = 0; i < ROUNDS; i++) {
-      fireEvent.click(screen.getByRole("button", { name: /^orb \d+ of/i }));
-    }
-    expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /play again/i })).toBeTruthy();
-    expect(Number(localStorage.getItem("Pets-best"))).toBeGreaterThan(0);
+/** Opens the game as a phone would: at an address, in a tab or from the home screen. */
+const show = async (path = "/", home = false) => {
+  vi.resetModules();
+  history.replaceState(null, "", path);
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: home && q.includes("standalone"), addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  const { settle } = await import("./game/copy");
+  const { pick } = settle();
+  const { default: App } = await import("./App");
+  box = document.createElement("div");
+  document.body.append(box);
+  root = createRoot(box);
+  await act(async () => root.render(<App pick={pick} />));
+};
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => {
+    frame = f;
+    return 1;
   });
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  vi.stubGlobal("Path2D", class { moveTo() {} lineTo() {} bezierCurveTo() {} quadraticCurveTo() {} closePath() {} ellipse() {} arc() {} addPath() {} rect() {} roundRect() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal("DOMMatrix", class { translate() { return this; } scale() { return this; } rotate() { return this; } translateSelf() { return this; } scaleSelf() { return this; } rotateSelf() { return this; } });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(pen as never);
+});
+
+const close = async () => {
+  await act(async () => root.unmount());
+  box.remove();
+};
+
+afterEach(async () => {
+  await close();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const adopt = async (label: string) => {
+  await press(label);
+  await press("Choose the");
+  await press("Bring her home");
+  await run(1);
+};
+
+it.each(KINDS)("lets you choose, feed and train a %s", async (kind) => {
+  const sp = SPECIES[kind];
+  await show();
+  await adopt(sp.label);
+  await press("Food");
+  await press(sp.foods[1]!.name);
+  await run(5);
+  expect(pet()).toMatchObject({ kind, adopted: true, name: sp.name, lastFood: sp.foods[1]!.id });
+  await press("Train");
+  await press("Teach");
+  expect(box.textContent).toContain(sp.tricks[0]!.cue);
+  await press("Stop");
+});
+
+it.each(KINDS.flatMap((k) => SPECIES[k].games.map((g) => [SPECIES[k].label, g.name, g.id] as const)))("%s can play %s", async (label, name, id) => {
+  await show();
+  await adopt(label);
+  await press("Play");
+  await press(name);
+  await run(id === "cups" ? 8 : 4);
+  if (id === "cups") {
+    await press("Left");
+    await run(1);
+    expect(box.textContent).toMatch(/Cups|found/);
+    return;
+  }
+  expect(box.textContent).toContain(name);
+  await press(id === "ball" ? "Done" : "Stop");
+  expect(button("Food")).toBeTruthy();
+});
+
+it("keeps the pet you chose for good", async () => {
+  await show();
+  await adopt("Rabbit");
+  await close();
+  await show("/?pet=cat");
+  expect(pet()).toMatchObject({ kind: "rabbit", adopted: true });
+  expect(box.textContent).not.toContain("Choose the");
+  await press("Check-up");
+  expect([...box.querySelectorAll("button")].some((b) => /restart|choose/i.test(b.textContent ?? ""))).toBe(false);
+});
+
+it("gives every home screen copy its own pet", async () => {
+  await show("/pet/1/", true);
+  await adopt("Dog");
+  await close();
+  await show("/pet/2/?pet=fish", true);
+  expect(button("Goldfish").getAttribute("aria-pressed")).toBe("true");
+  await adopt("Goldfish");
+  await close();
+  await show("/pet/1/", true);
+  expect(pet("pets-copy-1")).toMatchObject({ kind: "dog", adopted: true });
+  expect(pet("pets-copy-2")).toMatchObject({ kind: "fish", adopted: true });
+  expect(document.querySelector('link[rel="manifest"]')!.getAttribute("href")).toBe("/copies/1-dog.webmanifest");
+});
+
+it("says goodbye after she was forgotten, then welcomes one of the same kind", async () => {
+  localStorage.setItem("pets-tab", JSON.stringify({ ...fresh(undefined, "cat"), adopted: true, name: "Pip", seen: Date.now() - 9 * 864e5 }));
+  await show();
+  expect(box.textContent).toContain("Pip has died");
+  await press("Welcome a new cat");
+  await press("Bring her home");
+  await run(1);
+  expect(pet()).toMatchObject({ kind: "cat", adopted: true, alive: true, past: [{ name: "Pip" }] });
 });
