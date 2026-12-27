@@ -18,7 +18,7 @@ export interface Trick {
   bond: number;
   secs: number; // how long she shows it off
 }
-export type GameId = "ball" | "flight" | "cups" | "fetch" | "run" | "wand" | "pop" | "wheel" | "rings" | "trail" | "copy";
+export type GameId = "ball" | "flight" | "cups" | "fetch" | "run" | "wand" | "pop" | "wheel" | "rings" | "trail" | "copy" | "out";
 export interface Game {
   id: GameId;
   pic: string;

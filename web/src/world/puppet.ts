@@ -44,6 +44,8 @@ interface Doll {
   dots: Dots;
   /** Where the dots are on the picture, x and y, in the units of her pose. */
   seen: Float32Array;
+  /** How near each of them is to us. */
+  deep: Float32Array;
   reach: number;
   tall: number;
   half: number;
@@ -73,7 +75,7 @@ function dotsOf(a: Animal): Dots {
 }
 
 /** Puts every dot where she holds it now, as the eye sees it. Answers left, right, bottom and top. */
-function lay(d: Dots, out: Float32Array, bones: M4[], place: M4, high: number, times: (a: M4, b: M4) => M4): [number, number, number, number] {
+function lay(d: Dots, out: Float32Array, bones: M4[], place: M4, high: number, times: (a: M4, b: M4) => M4, deep?: Float32Array): [number, number, number, number] {
   const all = bones.map((b) => times(place, b));
   let l = 1e9, r = -1e9, b = 1e9, t = -1e9;
   for (let i = 0; i < d.n; i++) {
@@ -82,6 +84,7 @@ function lay(d: Dots, out: Float32Array, bones: M4[], place: M4, high: number, t
     const k = FAR / Math.max(60, FAR - (m[2]! * x + m[6]! * y + m[10]! * z + m[14]!));
     const X = (m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) * k;
     const Y = high + (m[1]! * x + m[5]! * y + m[9]! * z + m[13]! - high) * k;
+    if (deep) deep[i] = k;
     out[i * 2] = X;
     out[i * 2 + 1] = Y;
     if (X < l) l = X;
@@ -213,7 +216,7 @@ export class Puppet {
       if (maker && this.want_ === key) {
         const animal = maker(dress, young);
         const dots = dotsOf(animal);
-        const doll: Doll = { key, kind, animal, dots, seen: new Float32Array(dots.n * 2), reach: 0, tall: 0, half: 0 };
+        const doll: Doll = { key, kind, animal, dots, seen: new Float32Array(dots.n * 2), deep: new Float32Array(dots.n), reach: 0, tall: 0, half: 0 };
         this.size(doll, s);
         this.dolls.unshift(doll);
         for (const old of this.dolls.splice(4)) s.drop(old.animal);
@@ -266,7 +269,7 @@ export class Puppet {
     const q: Pose = { ...was, y: was.y + was.dip * (STEP[d.kind] ?? 0) };
     const p: Pose = { ...q, x: 0, y: 0, hx: q.hx / k, hy: q.hy / k, squash: q.squash / k };
     const held = d.animal.pose(p, t);
-    const [l, r, b, top] = lay(d.dots, d.seen, held.bones, held.place, high, s.math.times);
+    const [l, r, b, top] = lay(d.dots, d.seen, held.bones, held.place, high, s.math.times, d.deep);
     const m = 9;
     const win: [number, number, number, number] = [l - m, r + m, b - m, top + m];
     const f = g.getTransform();
@@ -330,14 +333,17 @@ export class Puppet {
     if (!d || this.shown <= 0) return undefined;
     const k = SCALE[d.kind] ?? 1;
     const X = (x - this.at[0]) / k, Y = (this.at[1] - y) / k;
+    const far = (i: number) => (d.seen[i * 2]! - X) ** 2 + (d.seen[i * 2 + 1]! - Y) ** 2;
     let best = 1e9, at = 0;
-    for (let i = 0; i < d.dots.n; i++) {
-      const q = (d.seen[i * 2]! - X) ** 2 + (d.seen[i * 2 + 1]! - Y) ** 2;
-      if (q < best) {
-        best = q;
+    for (let i = 0; i < d.dots.n; i++) best = Math.min(best, far(i));
+    // Of all that is under the finger, the side that faces us.
+    const within = (Math.sqrt(best) + 6) ** 2;
+    let top = 0;
+    for (let i = 0; i < d.dots.n; i++)
+      if (d.deep[i]! > top && far(i) < within) {
+        top = d.deep[i]!;
         at = i;
       }
-    }
     const near = Math.sqrt(best) * k;
     if (near > 16) return undefined;
     return { bone: d.dots.bone[at]!, high: 1 - (y - this.box[1]) / this.box[3], near };
