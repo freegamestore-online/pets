@@ -1,80 +1,8 @@
 /** What makes each animal its own pet: what she eats, learns, plays and fears. */
+import { cups, f, type IllKind, type Item, type Kind, pan, type Species, t, toy } from "./kinds";
+import { MORE } from "./more";
 
-export type Kind = "dog" | "cat" | "rabbit" | "hamster" | "fish" | "budgie";
-export const KINDS: Kind[] = ["dog", "cat", "rabbit", "hamster", "fish", "budgie"];
-
-export interface Food {
-  id: string;
-  name: string;
-  fill: number;
-  joy: number;
-  tint: string;
-  bad?: string;
-}
-export interface Trick {
-  id: string;
-  name: string;
-  cue: string; // "Click the moment she ..."
-  bond: number;
-  secs: number; // how long she shows it off
-}
-export type GameId = "ball" | "flight" | "cups" | "fetch" | "run" | "wand" | "pop" | "wheel" | "rings";
-export interface Game {
-  id: GameId;
-  pic: string;
-  name: string;
-  text: string;
-  how: string;
-}
-export interface Item {
-  id: string;
-  name: string;
-  cost: number;
-  wall?: boolean;
-  toy?: boolean;
-}
-export type IllKind = "cold" | "tummy" | "weak" | "fumes";
-export interface Danger {
-  id: string;
-  call: string; // on the button that fixes it
-  fixed: string;
-  late: string;
-  ill: IllKind;
-  harm: number;
-}
-export interface Coat {
-  id: string;
-  name: string;
-  dot: [string, string];
-}
-
-export interface Species {
-  id: Kind;
-  label: string;
-  one: string;
-  many: string;
-  name: string;
-  coats: Coat[];
-  foods: Food[];
-  treat: string; // her favourite, always welcome
-  treatPic: string;
-  tricks: Trick[];
-  games: Game[];
-  toys: Item[];
-  dangers: [Danger, Danger];
-  ills: Partial<Record<IllKind, { name?: string; why: string }>>;
-  tips: string[];
-  clean: { button: string; title: string; text: string; done: string; already: string; low: string; need: string };
-  water: { title: string; text: string; low: string; good: string };
-  bored: string;
-  stroke: string;
-}
-
-const f = (id: string, name: string, fill: number, joy: number, tint: string, bad?: string): Food => ({ id, name, fill, joy, tint, bad });
-const t = (id: string, name: string, cue: string, bond: number, secs: number): Trick => ({ id, name, cue, bond, secs });
-const toy = (id: string, name: string, cost: number): Item => ({ id, name, cost, toy: true });
-const cups = (what: string): Game => ({ id: "cups", pic: "cups", name: "Cups", text: "Find the treat.", how: `Which cup has the ${what}? Tap it.` });
-const pan = (who: string): Danger => ({ id: "pan", call: "Smoke! Turn the pan off", fixed: `Pan off. Smoke is bad for ${who}.`, late: "breathed in the smoke. She needs medicine.", ill: "fumes", harm: 24 });
+export * from "./kinds";
 
 export const SPECIES: Record<Kind, Species> = {
   dog: {
@@ -254,6 +182,7 @@ export const SPECIES: Record<Kind, Species> = {
     water: { title: "Fresh water", text: "Hold on the dish to fill it. Let go in the green band.", low: "Her water needs changing.", good: "Fresh water, filled just right." },
     bored: "is bored", stroke: "You can also stroke her with your finger any time.",
   },
+  ...MORE,
 };
 
 export const WALLS: Item[] = [

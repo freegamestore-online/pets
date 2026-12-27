@@ -124,6 +124,7 @@ export class Flight implements Play {
     for (const m of this.seeds) {
       if (m.taken) continue;
       if (this.wet) drawThing(g, "shrimp", m.x - this.x, m.y + Math.sin(t * 3 + m.x) * 3, 0.8);
+      else if (this.e.kind === "parrot") drawThing(g, "nuts", m.x - this.x, m.y + Math.sin(t * 3 + m.x) * 3, 0.85);
       else drawMillet(g, m.x - this.x, m.y + Math.sin(t * 3 + m.x) * 3, 1.05, -0.25);
     }
     g.save();
