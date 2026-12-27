@@ -8,18 +8,20 @@ import * as S from "./game/sim";
 import { type Kind, SPECIES } from "./game/species";
 import { type Snap, Stage } from "./game/stage";
 import { keepVoice, voice } from "./game/voice";
+import { he } from "./game/words";
 import { Adopt } from "./ui/adopt";
 import { Bar, Btn, Icon, type IconName } from "./ui/bits";
 import { GuideSheet } from "./ui/guide";
 import { FriendSheet, Newcomer, Who } from "./ui/friends";
+import { FamilySheet, HomesSheet, Urgent } from "./ui/family";
 import { Listen, SoundOn } from "./ui/listen";
 import { CheckSheet, FoodSheet, More, MoreSheet, PlaySheet, ShopSheet, StartOver, TrainSheet } from "./ui/sheets";
 
 /** Short words over the scene that are read aloud too, such as what a danger was. */
 const SPOKEN = new Set(allLines());
 
-type Open = "food" | "play" | "train" | "check" | "shop" | "more" | "friend" | null;
-const SHEETS = { food: FoodSheet, play: PlaySheet, train: TrainSheet, check: CheckSheet, shop: ShopSheet, more: MoreSheet, friend: FriendSheet };
+type Open = "food" | "play" | "train" | "check" | "shop" | "more" | "friend" | "family" | "homes" | null;
+const SHEETS = { food: FoodSheet, play: PlaySheet, train: TrainSheet, check: CheckSheet, shop: ShopSheet, more: MoreSheet, friend: FriendSheet, family: FamilySheet, homes: HomesSheet };
 
 const Rules = ({ pet, startOver }: { pet: S.Pet; startOver: () => void }) => (
   <div className="grid gap-3 text-[16px] leading-snug">
@@ -39,7 +41,7 @@ export default function App({ pick = null, moved = false }: { pick?: Kind | null
   const [stage] = useState(() => {
     const st = new Stage();
     if (pick && pick in SPECIES && pick !== st.read().pet.kind) st.dress(pick);
-    if (moved) st.say("She's on your home screen now. This page is free for a new pet.", 8);
+    if (moved) st.say("Your pet is on the home screen now. This page is free for a new one.", 8);
     return st;
   });
   const s = useSyncExternalStore(stage.subscribe, stage.read);
@@ -130,13 +132,13 @@ function Kitchen({ stage, s, startOver }: { stage: Stage; s: Snap; startOver: ()
   };
   const words = s.toast || (free && !open && !page && !s.tip ? s.plea : "");
   const sp = SPECIES[p.kind];
-  const where = p.kind === "pony" ? "in her stable" : "in the kitchen";
+  const where = p.kind === "pony" ? "in the stable" : "in the kitchen";
   return (
     <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-paper text-ink landscape:flex-row">
       <div className="relative min-h-0 min-w-0 flex-1">
-        <canvas ref={canvas} className="absolute inset-0 h-full w-full touch-none" role="img" aria-label={p.adopted ? p.mates.length ? `${S.names(p)}, your ${sp.label.toLowerCase()} friends, together ${where.replace("her", "their")}` : `${p.name}, your ${sp.one}, ${where}` : `A ${sp.one} ${where}`} />
-        {free && !open && !page && <Who stage={stage} pet={p} add={() => setOpen("friend")} className="absolute left-2 right-[66px] top-[64px]" />}
-        <div className="pointer-events-none absolute left-2 right-[66px] top-2 flex justify-center" aria-live="polite">
+        <canvas ref={canvas} className="absolute inset-0 h-full w-full touch-none" role="img" aria-label={p.adopted ? p.mates.length ? `${S.names(p)}, your ${sp.label.toLowerCase()} friends, together ${where}` : `${p.name}, your ${sp.one}, ${where}` : `A ${sp.one} ${where}`} />
+        <div className="pointer-events-none absolute left-2 right-[66px] top-2 grid gap-1.5">
+        <div className="flex min-h-[48px] items-start justify-center" aria-live="polite">
           {s.hazard ? (
             <Btn look="main" className="pointer-events-auto !bg-danger shadow-lg" onClick={() => stage.fixHazard()}>
               {s.hazard}
@@ -150,6 +152,13 @@ function Kitchen({ stage, s, startOver }: { stage: Stage; s: Snap; startOver: ()
             </button>
           ) : null}
         </div>
+        {free && !open && !page && <Who stage={stage} pet={p} add={() => setOpen("friend")} family={() => setOpen("family")} className="pointer-events-auto justify-self-start" />}
+        </div>
+        {free && !open && !page && !s.hazard && (
+          <div className="pointer-events-none absolute inset-x-2 bottom-2 flex justify-center [&>*]:pointer-events-auto">
+            <Urgent stage={stage} pet={p} homes={() => setOpen("homes")} />
+          </div>
+        )}
         {(free || !p.adopted) && !open && !page && !s.hazard && (
           <button type="button" onClick={() => guide("food")} className="absolute right-2 top-2 flex h-[52px] w-[52px] flex-col items-center justify-center rounded-2xl border border-line bg-paper text-[12px] font-bold leading-tight shadow-md">
             <Icon name="book" size={20} />
@@ -162,7 +171,7 @@ function Kitchen({ stage, s, startOver }: { stage: Stage; s: Snap; startOver: ()
         {!p.adopted ? <Adopt key={p.past.length} stage={stage} pet={p} more={() => setOpen("more")} /> : fresh ? <Newcomer key={fresh.id} stage={stage} pet={p} it={fresh} /> : !p.alive ? <Farewell stage={stage} pet={p} more={() => setOpen("more")} /> : s.mode === "home" ? <Care stage={stage} pet={p} open={setOpen} /> : s.out ? <OutTask stage={stage} s={s} /> : <Task stage={stage} s={s} />}
       </div>
       {page && <GuideSheet kind={p.kind} breed={p.breed} start={page} onClose={() => setPage(null)} />}
-      {Panel && <Panel key={p.id} stage={stage} pet={p} onClose={() => setOpen(null)} startOver={startOver} />}
+      {Panel && <Panel key={p.id} stage={stage} pet={p} onClose={() => setOpen(null)} startOver={startOver} homes={() => setOpen("homes")} add={() => setOpen("friend")} />}
     </div>
   );
 }
@@ -198,7 +207,7 @@ function Farewell({ stage, pet, more }: { stage: Stage; pet: S.Pet; more: () => 
   return (
     <div className="mx-auto grid w-full max-w-[420px] gap-1.5 text-center">
       <h2 className="font-display text-[20px] font-bold leading-tight">{pet.name} has died</h2>
-      <p className="text-[14px] leading-tight">{pet.cause} She had {days} {days === 1 ? "day" : "days"} with you, and you'll find her in the album.</p>
+      <p className="text-[14px] leading-tight">{he(pet.sex, `${pet.cause} She had ${days} ${days === 1 ? "day" : "days"} with you, and you'll find her in the album.`)}</p>
       <div className="flex gap-2 landscape:flex-col">
         {pet.mates.length ? (
           <Btn look="main" className="flex-1" onClick={() => stage.goOn()}>Look after {left}</Btn>
@@ -237,8 +246,8 @@ function Task({ stage, s }: { stage: Stage; s: Snap }) {
   const again = () => (l ? stage.teach(l.trick.id) : stage.start(g?.id ?? "cups"));
   return (
     <div className="mx-auto grid w-full max-w-[420px] gap-1.5 text-center">
-      <h2 className="font-display text-[19px] font-bold leading-tight">{title}</h2>
-      <p className="min-h-[38px] text-[15px] leading-tight">{text}</p>
+      <h2 className="font-display text-[19px] font-bold leading-tight">{he(s.pet.sex, title)}</h2>
+      <p className="min-h-[38px] text-[15px] leading-tight">{he(s.pet.sex, text)}</p>
       <div className="flex gap-2 landscape:flex-col">
         {l && !l.done && <Btn look="main" className="flex-[2] !min-h-[56px] text-[19px]" onPointerDown={() => stage.click()} onKeyDown={(e) => (e.key === " " || e.key === "Enter") && !e.repeat && stage.click()}>Click!</Btn>}
         {c?.state === "pick" && ["Left", "Middle", "Right"].map((n, i) => <Btn key={n} className="flex-1" onClick={() => stage.chooseCup(i)}>{n}</Btn>)}

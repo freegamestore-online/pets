@@ -15,9 +15,11 @@ export function shrink(k: Kind, n: number): number {
 }
 
 /** How far back or forward a lane is. Birds share one perch, and fish hang in the water. */
-export function depth(k: Kind, lane: number, n: number): number {
+export function depth(k: Kind, lane: number, n: number, split = false): number {
   if (n < 2 || bird(k)) return 0;
   if (k === "fish") return n === 2 ? [-34, 26][lane]! : [-44, 34, -4][lane]!;
+  // With a wall between them, each has a strip of the floor to herself.
+  if (split) return n === 2 ? [-32, 12][lane]! : [-46, 14, -16][lane]!;
   const deep = k === "hamster" || k === "tortoise" ? 0.6 : 1;
   return (n === 2 ? [-12, 8][lane]! : [-22, 8, -8][lane]!) * deep;
 }

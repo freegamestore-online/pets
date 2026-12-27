@@ -39,6 +39,7 @@ it("doesn't save someone who is only being looked at", () => {
 
 it.each(KINDS)("three of a %s live well when they're looked after, and get hungry sooner than one", (kind) => {
   const p = trio(kind);
+  p.split = kind !== "fish"; // some of them need a wall to live in peace
   const one = { ...trio(kind), mates: [] };
   S.live(p, 0.2, false, never);
   S.live(one, 0.2, false, never);

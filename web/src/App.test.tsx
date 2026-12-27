@@ -89,11 +89,12 @@ const openRules = async () => {
   await act(async () => b!.click());
 };
 
-const adopt = async (label: string) => {
+const adopt = async (label: string, boy = false) => {
   await press(label);
   await press("Choose the");
   await press("Next");
-  await press("Bring her home");
+  if (boy) await press("Boy");
+  await press(boy ? "Bring him home" : "Bring her home");
   await run(1);
 };
 
@@ -321,16 +322,18 @@ it("gives breeds that need more a need that drops faster", () => {
   expect(day("persian")).toBeLessThan(day(""));
 });
 
-const befriend = async (name: string) => {
+const befriend = async (name: string, boy = false) => {
+  if (![...box.querySelectorAll("button")].some((b) => b.getAttribute("aria-label")?.startsWith("Add another"))) await press("Living together");
   await press("Add another");
   await press("Meet a new");
   await run(0.5);
+  if (boy) await press("Boy");
   const input = box.querySelector("input")!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, name);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await press("Bring her home");
+  await press(boy ? "Bring him home" : "Bring her home");
   await run(1);
 };
 
@@ -343,7 +346,9 @@ it.each(KINDS)("lets three of a %s live together, eat together and be chosen one
   await befriend("Cam");
   expect(pet().mates).toHaveLength(2);
   expect(pet().breed).toBe(breed);
+  await press("Living together");
   expect(() => button("Add another")).toThrow();
+  await press("Close");
   const { food } = pet();
   await press("Food");
   await press(sp.foods[0]!.name);
@@ -374,7 +379,7 @@ it.each(KINDS)("lets three of a %s live together, eat together and be chosen one
   await run(3);
   await close();
   await show();
-  expect([...box.querySelectorAll('[aria-label="Your pets"] button')].map((b) => b.textContent)).toEqual([sp.name, "Bea", "Cam"]);
+  expect([...box.querySelectorAll('[aria-label="Your pets"] button[aria-pressed]')].map((b) => b.textContent)).toEqual([sp.name, "Bea", "Cam"]);
 });
 
 it("sends a newcomer back without a trace, and never saves one", async () => {
@@ -407,4 +412,110 @@ it("goes back to the friends who are left after a loss", async () => {
   await run(1);
   expect(pet()).toMatchObject({ name: left, alive: true, mates: [] });
   expect(pet().past).toHaveLength(1);
+});
+
+const GIRL = /\b(she|her|hers|herself)\b/i;
+it.each(KINDS)("speaks of a boy %s as a boy on every page", async (kind) => {
+  await show();
+  await adopt(SPECIES[kind].label, true);
+  expect(pet().sex).toBe("m");
+  const clean = (at: string) => {
+    const words = `${box.textContent} ${[...box.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label")).join(" ")}`;
+    expect(words.match(GIRL)?.input?.match(/.{0,40}\b(she|her|hers|herself)\b.{0,20}/i)?.[0], at).toBeUndefined();
+    expect(words, at).not.toMatch(/\b(let|stroke|give|teach|train|with|after) his\b(?! (water|toys|bowl|coat|paw|tune|shell))/i);
+  };
+  clean("home");
+  for (const sheet of ["Food", "Play", "Train", "Shop", "Check-up"]) {
+    await press(sheet);
+    clean(sheet);
+    if (sheet === "Check-up") for (const tab of ["Tips", "Album", "New pet"]) { await press(tab); clean(tab); }
+    await press("Close");
+  }
+  for (const [what, stop] of [["Water", "Stop"], [SPECIES[kind].clean.button, "Stop"]] as const) {
+    await press(what);
+    await run(1);
+    clean(what);
+    if ([...box.querySelectorAll("button")].some((b) => b.textContent === stop)) await press(stop);
+    await run(4);
+  }
+  for (const g of SPECIES[kind].games) {
+    await press("Play");
+    await press(g.name);
+    await run(1);
+    clean(g.name);
+    if ([...box.querySelectorAll("button")].some((b) => b.textContent === "Stop")) await press("Stop");
+    else await run(25);
+    if ([...box.querySelectorAll("button")].some((b) => b.textContent === "Done")) await press("Done");
+    await run(3);
+  }
+});
+
+const wake = async (change: (p: Pet) => void) => {
+  await close();
+  const p = pet();
+  change(p);
+  localStorage.setItem("pets-tab", JSON.stringify({ ...p, seen: Date.now() }));
+  await show();
+  await run(0.3);
+};
+
+it.each(KINDS.filter((k) => k !== "fish"))("puts a wall between two cross %ss, and takes it down again", async (kind) => {
+  await show();
+  await adopt(SPECIES[kind].label);
+  await befriend("Bea");
+  await wake((p) => { p.strife = 80; });
+  await run(1);
+  await press("Put the wall up");
+  expect(pet().split).toBe(true);
+  await run(20);
+  await press("Food");
+  await press(SPECIES[kind].foods[0]!.name);
+  await run(9);
+  await press("Living together");
+  expect(box.textContent).toContain("The wall is up");
+  await press("Take the wall down");
+  expect(pet().split).toBe(false);
+  await run(3);
+});
+
+it.each(KINDS)("finds a good home for every baby of a %s", async (kind) => {
+  await show();
+  await adopt(SPECIES[kind].label);
+  await befriend("Bob", true);
+  await wake((p) => {
+    p.split = true;
+    p.litter = { mum: p.id, coats: [p.colour, p.colour], age: 99, size: 2 };
+  });
+  await run(3);
+  await press("Find good homes");
+  const { coins } = pet();
+  let turned = 0;
+  for (let i = 0; i < 12 && pet().litter; i++) {
+    const [one, two] = [...box.querySelectorAll('[role="dialog"] button')].filter((b) => /Family \d/.test(b.textContent!)) as HTMLButtonElement[];
+    const before = pet().homed;
+    await act(async () => one!.click());
+    if (pet().homed === before) {
+      turned++;
+      await act(async () => two!.click());
+    }
+  }
+  expect(pet().litter).toBeUndefined();
+  expect(pet().homed).toBe(2);
+  expect(pet().coins).toBe(coins + 6);
+  expect(turned).toBeGreaterThanOrEqual(0);
+  expect(box.textContent).toContain("All have a home");
+  await press("Done");
+});
+
+it("can have the vet stop babies, after asking twice", async () => {
+  await show();
+  await adopt("Cat", true);
+  await wake((p) => { p.coins = 40; });
+  await press("Check-up");
+  await press("Operation to stop kittens");
+  expect(box.textContent).toContain("while he sleeps");
+  await press("Yes, go to the vet");
+  expect(pet()).toMatchObject({ fixed: true, coins: 28 });
+  await press("Check-up");
+  expect(box.textContent).toContain("he can't have kittens");
 });
