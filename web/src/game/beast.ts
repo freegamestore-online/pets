@@ -1,5 +1,6 @@
 /** Dog, cat, rabbit, hamster, guinea pig and pony: one skeleton of joints, dressed in fur that is painted once. */
 import { type Ctx, down, type Pose, rng, type Sprite, sprite, stamp } from "./art";
+import { type Coat, coatOf, type Dress, type Look, lookOf } from "./looks";
 
 type P = [number, number];
 interface Joints {
@@ -24,68 +25,6 @@ interface Build {
   rear: Joints;
   dip: P; // head when she eats
 }
-interface Coat {
-  base: string;
-  light: string;
-  dark: string;
-  under: string; // chest, muzzle
-  paw: string;
-  ear: string;
-  inner: string;
-  nose: string;
-  eye: string;
-  mark?: "stripes" | "patches" | "saddle" | "dutch";
-  tint?: string; // colour of the marks
-  mane?: string;
-}
-
-const coat = (base: string, light: string, dark: string, under: string, o: Partial<Coat> = {}): Coat => ({ base, light, dark, under, paw: base, ear: base, inner: "#e9b3a8", nose: "#2b2322", eye: "#6b3d1c", ...o });
-const PINK = "#dd8f90";
-export const COATS: Record<string, Record<string, Coat>> = {
-  dog: {
-    golden: coat("#dda55a", "#f3d096", "#b37632", "#f4dcae", { ear: "#c48840" }),
-    brown: coat("#7f4f30", "#a8734c", "#532f1a", "#96623f", { ear: "#643a21", nose: "#4a2a1c", eye: "#a06a2c" }),
-    tan: coat("#332c2b", "#5a5050", "#171313", "#c98b4e", { paw: "#c98b4e", ear: "#2a2423" }),
-    patch: coat("#f6efe3", "#ffffff", "#cdc0ab", "#ffffff", { ear: "#9c6238", mark: "patches", tint: "#a56a3e" }),
-    grey: coat("#8f949e", "#bcc1c9", "#5f646e", "#dfe2e6", { ear: "#6c717c", eye: "#5c7fa3" }),
-  },
-  cat: {
-    ginger: coat("#e39548", "#f6c283", "#b9682a", "#fbe6c8", { mark: "stripes", tint: "#b8622a", nose: PINK, eye: "#8fa838" }),
-    tabby: coat("#a09b92", "#c9c4bb", "#69645d", "#e2ddd4", { mark: "stripes", tint: "#4d4843", nose: "#b9716a", eye: "#a9b63f" }),
-    black: coat("#2f2c33", "#57535e", "#141217", "#37343c", { nose: "#1c191e", inner: "#7d6067", eye: "#e0b436" }),
-    white: coat("#f7f4ef", "#ffffff", "#cbc5bd", "#ffffff", { nose: PINK, eye: "#5da3cf" }),
-    tuxedo: coat("#2d2a31", "#55515c", "#131116", "#ffffff", { paw: "#fbf9f5", nose: PINK, inner: "#8f6d73", eye: "#7fae45" }),
-  },
-  rabbit: {
-    wild: coat("#a67f59", "#cfae86", "#6f5036", "#e9d8c1", { nose: "#b98077", eye: "#3a2216" }),
-    white: coat("#f8f5f1", "#ffffff", "#cfc7c0", "#ffffff", { nose: PINK, inner: "#f0b9b9", eye: "#8f3a4b" }),
-    grey: coat("#8c9099", "#b9bdc5", "#5b5f69", "#dadde2", { nose: "#a77a7c", eye: "#2c2622" }),
-    dutch: coat("#353138", "#5d5864", "#18151b", "#ffffff", { mark: "dutch", paw: "#fbf8f4", nose: PINK, inner: "#8c6b72", eye: "#33201a" }),
-    sand: coat("#dfae72", "#f3d3a3", "#b47c42", "#f8e9d0", { nose: PINK, eye: "#4a2c18" }),
-  },
-  hamster: {
-    golden: coat("#dc9648", "#f1bd7c", "#ab6a28", "#fff8ec", { paw: "#f3c6b0", nose: PINK, eye: "#17110f" }),
-    grey: coat("#8f8e92", "#b9b8bb", "#605f64", "#faf8f5", { paw: "#f0c4b8", nose: PINK, eye: "#17110f" }),
-    cream: coat("#f0d5a4", "#fcecca", "#cda769", "#fffaf0", { paw: "#f3c6b0", nose: PINK, eye: "#17110f" }),
-    cocoa: coat("#87593a", "#b08058", "#573521", "#f5e8d8", { paw: "#eebfa9", nose: "#c98078", eye: "#120d0c" }),
-    white: coat("#fbf8f4", "#ffffff", "#d3ccc5", "#ffffff", { paw: "#f3c6bb", nose: PINK, eye: "#3a1418" }),
-  },
-  guinea: {
-    ginger: coat("#faf4ea", "#ffffff", "#d3c6b4", "#ffffff", { mark: "patches", tint: "#cf7f3c", ear: "#c07a44", paw: "#eebfa9", inner: "#d99a8c", nose: PINK, eye: "#2a1511" }),
-    black: coat("#322d33", "#5a5460", "#161318", "#faf5ee", { mark: "patches", tint: "#a8602e", paw: "#4a4046", ear: "#2a262b", inner: "#7d6067", nose: "#241d20", eye: "#120d0c" }),
-    cream: coat("#efd6a8", "#fbebcb", "#caa66c", "#fff6e6", { paw: "#f0c4b0", ear: "#d9aa78", nose: PINK, eye: "#3a1a14" }),
-    cocoa: coat("#7f5338", "#a97b57", "#523220", "#a3785a", { paw: "#8a5f48", ear: "#6a432c", inner: "#a8736a", nose: "#6b4138", eye: "#160f0d" }),
-    grey: coat("#8b8378", "#b7afa3", "#575047", "#c9bfb1", { paw: "#6b635a", ear: "#6f675d", nose: "#5b4a45", eye: "#17110f" }),
-  },
-  pony: {
-    chestnut: coat("#a85f33", "#cd8a57", "#77401e", "#f4ece0", { paw: "#f4ece0", mane: "#e6c48d", nose: "#8a5a49", inner: "#c99a86", eye: "#3a2116" }),
-    bay: coat("#7d4a2c", "#a87049", "#4c2a17", "#8d5937", { paw: "#241b1a", mane: "#231c1d", nose: "#3a2c2b", inner: "#a87a68", eye: "#2c1910" }),
-    grey: coat("#c3c6ca", "#eceef0", "#8d9198", "#eceef0", { paw: "#9a9da4", mane: "#f3f1ec", nose: "#6d6a70", inner: "#cbb0aa", eye: "#2b2422" }),
-    gold: coat("#ddb067", "#f4d59b", "#ae8040", "#fbf0da", { paw: "#fbf0da", mane: "#fbf5e8", nose: "#9b7461", inner: "#d9a893", eye: "#4a2e1a" }),
-    patch: coat("#f7f1e7", "#ffffff", "#cbbfae", "#ffffff", { mark: "patches", tint: "#8a5230", ear: "#8a5230", mane: "#5f3820", nose: "#b18478", inner: "#c9958a", eye: "#2f1c12" }),
-  },
-};
-
 const BUILD: Record<string, Build> = {
   dog: {
     scale: 1.04, rh: 29, rc: 35, rn: 25, leg: [15, 8.5], paw: 11, thigh: 24, fuzz: 6,
@@ -137,8 +76,40 @@ const BUILD: Record<string, Build> = {
   },
 };
 
+const MADE = new Map<string, Build>();
+/** Her frame, once her breed has stretched or shortened it. */
+function buildOf(kind: string, breed = ""): Build {
+  const key = `${kind}/${breed}`;
+  const had = MADE.get(key);
+  if (had) return had;
+  const b = BUILD[kind]!;
+  const { size = 1, leg = 1, long = 1, girth = 1, thick = 1, fur = 1 } = lookOf(kind, breed);
+  const rh = b.rh * girth;
+  const rc = b.rc * girth;
+  // Shorter legs let her body down, and a longer back pushes her two ends apart.
+  const sink = (y: number, r: number) => Math.min(-r * 0.86, y + (1 - leg) * Math.max(0, -y - r * 0.6)) - y;
+  const fit = (j: Joints, stretch: number, rear = false): Joints => {
+    const dh = sink(j.h[1], rh);
+    const dc = rear ? dh - (long - 1) * 26 : sink(j.c[1], rc);
+    const far = ((j.c[0] - j.h[0]) / 2) * (long - 1) * stretch;
+    const back = (q: P): P => [q[0] - far, q[1]];
+    const front = (q: P): P => [q[0] + far, q[1] + (rear ? dc : 0)];
+    return { h: [j.h[0] - far, j.h[1] + dh], c: [j.c[0] + far, j.c[1] + dc], n: [j.n[0] + far, j.n[1] + dc], fp: [front(j.fp[0]), front(j.fp[1])], hp: [back(j.hp[0]), back(j.hp[1])] };
+  };
+  const stand = fit(b.stand, 1);
+  const made: Build = {
+    scale: b.scale * size, rh, rc, rn: b.rn * (0.4 + girth * 0.6), leg: [b.leg[0] * thick, b.leg[1] * thick], paw: b.paw * (0.4 + thick * 0.6), thigh: b.thigh * girth, fuzz: b.fuzz * fur,
+    stand, sit: fit(b.sit, 0.5), lie: fit(b.lie, 1), rear: fit(b.rear, 0, true), dip: [b.dip[0] + stand.c[0] - b.stand.c[0], b.dip[1]],
+  };
+  MADE.set(key, made);
+  return made;
+}
+
 export interface BeastArt {
+  wear?: string; // colour of her collar
   kind: string;
+  b: Build;
+  look: Look;
   coat: Coat;
   fur: CanvasPattern | string;
   pawFur: CanvasPattern | string;
@@ -147,6 +118,25 @@ export interface BeastArt {
   head: Sprite;
   ear: Sprite;
   young: boolean;
+}
+
+/** True while a curly coat is being drawn: every edge turns into little curls instead of tufts. */
+let curly = false;
+
+function ringlets(q: Ctx, n: number, at: () => P, light: string, dark: string, r: () => number) {
+  q.lineCap = "round";
+  for (let i = 0; i < n; i++) {
+    const [x, y] = at();
+    const a = r() * 6.3;
+    const w = 2.1 + r() * 2.2;
+    q.globalAlpha = 0.22 + r() * 0.26;
+    q.strokeStyle = r() > 0.5 ? light : dark;
+    q.lineWidth = 0.9 + r() * 0.7;
+    q.beginPath();
+    q.arc(x, y, w, a, a + 4.2);
+    q.stroke();
+  }
+  q.globalAlpha = 1;
 }
 
 /** A tile of fur that repeats without a seam. */
@@ -162,7 +152,8 @@ function furTile(g: Ctx, base: string, light: string, dark: string, seed: number
   q.fillRect(0, 0, N, N);
   q.lineCap = "round";
   const r = rng(seed);
-  for (let i = 0; i < 1500; i++) {
+  if (curly) ringlets(q, 620, () => [5 + r() * (N - 10), 5 + r() * (N - 10)], light, dark, r);
+  else for (let i = 0; i < 1500; i++) {
     const x = r() * N;
     const y = r() * N;
     const a = 2.3 + (r() - 0.5) * 0.9;
@@ -212,6 +203,24 @@ function furry(g: Ctx, poly: P[], fill: CanvasPattern | string, len: number, w =
   g.fillStyle = fill;
   g.fill();
   if (len <= 0) return;
+  if (curly && len > 2) {
+    const n = Math.min(4.6, 2 + len * 0.42);
+    let gone = 9;
+    g.beginPath();
+    for (let i = 0; i < poly.length; i++) {
+      const [a, b] = [poly[i]!, poly[(i + 1) % poly.length]!];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (let at = 0; at < d; at += 1) {
+        if ((gone += 1) < n * 1.35) continue;
+        gone = 0;
+        const [x, y] = [a[0] + ((b[0] - a[0]) * at) / d, a[1] + ((b[1] - a[1]) * at) / d];
+        g.moveTo(x + n, y);
+        g.arc(x, y, n, 0, 7);
+      }
+    }
+    g.fill();
+    return;
+  }
   g.strokeStyle = fill;
   g.lineWidth = w;
   g.beginPath();
@@ -305,9 +314,14 @@ function soft(g: Ctx, x: number, y: number, rx: number, ry: number, col: string,
   g.restore();
 }
 
-function paintHead(g: Ctx, kind: string, c: Coat, fuzz: number) {
+function paintHead(g: Ctx, kind: string, c: Coat, fuzz: number, look: Look, blaze = false) {
   const rnd = rng(5);
   const poly = smooth(SKULL[kind]!);
+  const up = look.flat ?? 0;
+  if (look.topknot) {
+    furry(g, oval(3, -33, 31, 19), c.base, 6);
+    ringlets(g, 60, () => [3 + (rnd() - 0.5) * 52, -36 + (rnd() - 0.5) * 24], c.light, c.dark, rnd);
+  }
   furry(g, poly, c.base, fuzz * 0.8, 2.4);
   const path = new Path2D(`M${poly.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}Z`);
   g.save();
@@ -317,6 +331,10 @@ function paintHead(g: Ctx, kind: string, c: Coat, fuzz: number) {
   const under = (x: number, y: number, rx: number, ry: number) => {
     furry(g, oval(x, y, rx, ry), c.under, 3, 2);
   };
+  if (blaze) {
+    if (kind === "pony") furry(g, limb([10, -40], [27, -12], [45, 20], 12, 17, 13), SNOW, 2.4, 2);
+    else furry(g, limb([5, -50], [6, -24], [7, 12], 5, 13, 7), SNOW, 2.4, 2);
+  }
   if (kind === "dog") {
     if (c.mark === "patches") furry(g, oval(25, -10, 19, 22, 0.2), c.tint!, 4, 2.4);
     else if (c.under !== c.base) {
@@ -330,9 +348,14 @@ function paintHead(g: Ctx, kind: string, c: Coat, fuzz: number) {
     under(7, 19, 21, 17);
     if (c.mark === "patches") under(5, -18, 6, 26);
   } else if (kind === "cat") {
-    under(-1, 14, 13, 10);
-    under(13, 14, 12, 10);
-    under(6, 24, 13, 9);
+    if (c.mark === "points") {
+      soft(g, 6, 10, 33, 31, c.tint!, 0.96);
+      soft(g, 6, -8, 13, 24, c.tint!, 0.7);
+    } else {
+      under(-1, 14 - up, 13, 10);
+      under(13, 14 - up, 12, 10);
+      under(6, 24 - up, 13, 9);
+    }
     if (c.mark === "stripes") {
       g.strokeStyle = c.tint!;
       g.lineWidth = 4;
@@ -362,17 +385,25 @@ function paintHead(g: Ctx, kind: string, c: Coat, fuzz: number) {
     } else under(6, 18, 21, 14);
   } else if (kind === "pony") {
     if (c.under !== c.base) furry(g, smooth([[4, -34], [12, -30], [24, -12], [36, 6], [48, 22], [42, 28], [28, 8], [16, -10]]), c.under, 2, 2);
+    if (c.mark === "mealy") soft(g, 13, -7, 17, 15, c.tint!, 1);
     soft(g, 45, 36, 19, 16, c.nose, 1);
     soft(g, -4, 6, 18, 18, c.light, 0.35);
   } else {
     under(-18, 16, 17, 15);
     under(28, 16, 15, 15);
     under(6, 18, 17, 15);
-    furry(g, smooth([[1, -31], [9, -31], [9, -10], [7, 2], [4, 2], [2, -10]]), c.light, 1, 2);
+    if (c.mark === "line") furry(g, smooth([[-3, -33], [8, -33], [9, -20], [6, -8], [3, -8], [-1, -20]]), c.tint!, 1.5, 2);
+    else furry(g, smooth([[1, -31], [9, -31], [9, -10], [7, 2], [4, 2], [2, -10]]), c.light, 1, 2);
+    if (look.brow) for (const x of [-11, 23]) furry(g, oval(x, -15, 7.5, 5.5), "#ffffff", 2, 2);
   }
-  down(g, path, [-40, -44, 84, 90], 900, [c.light, "#ffffff", c.dark], (x, y) => Math.atan2(y - 8, x - 6) + 0.2, rnd, 6);
+  if (curly) ringlets(g, 170, () => [-34 + rnd() * 72, -40 + rnd() * 78], c.light, c.dark, rnd);
+  else down(g, path, [-40, -44, 84, 90], 900, [c.light, "#ffffff", c.dark], (x, y) => Math.atan2(y - 8, x - 6) + 0.2, rnd, 6);
   soft(g, 4, 40, 44, 14, c.dark, 0.4);
   g.restore();
+  // Long fur falls over the forehead.
+  if (look.ruff && kind === "rabbit") furry(g, oval(1, -29, 15, 7), c.light, 13, 2.6);
+  if (look.swirl) furry(g, oval(3, -30, 11, 6), c.mark ? c.under : c.light, 13, 2.6);
+  if (look.skirt) furry(g, oval(4, -28, 17, 9), c.mark ? c.under : c.light, 19, 2.8);
   if (kind === "pony") {
     // From the side: a nostril, and the line of her lips.
     g.strokeStyle = "rgba(45,28,24,.6)";
@@ -389,6 +420,7 @@ function paintHead(g: Ctx, kind: string, c: Coat, fuzz: number) {
   }
   // Nose.
   const [nx, ny, nw, nh] = ({ dog: [9, 8, 8.6, 6.2], cat: [6, 9, 4.6, 3.4], rabbit: [6, 11, 4, 2.8], hamster: [7, 7, 3.8, 2.8], guinea: [8, 8, 5, 3.4] } as Record<string, number[]>)[kind]! as [number, number, number, number];
+  g.translate(0, -up);
   g.strokeStyle = "rgba(45,28,24,.62)";
   g.lineWidth = kind === "dog" ? 2 : 1.4;
   g.beginPath();
@@ -426,24 +458,36 @@ function paintHead(g: Ctx, kind: string, c: Coat, fuzz: number) {
 }
 
 /** One ear, its root at 0, 0. */
-function paintEar(g: Ctx, kind: string, c: Coat) {
+function paintEar(g: Ctx, kind: string, c: Coat, look: Look) {
   const rnd = rng(8);
-  const shape: P[] = kind === "dog" ? [[-9, -7], [7, -8], [15, 8], [14, 30], [4, 43], [-9, 38], [-15, 18]]
+  const hang = kind === "dog" || !!look.drop;
+  const shape: P[] = look.ear ? look.ear : kind === "dog" ? [[-9, -7], [7, -8], [15, 8], [14, 30], [4, 43], [-9, 38], [-15, 18]]
     : kind === "cat" ? [[-15, 6], [-11, -14], [1, -34], [12, -14], [15, 7], [0, 12]]
       : kind === "rabbit" ? [[-7, 6], [-11, -24], [-9, -50], [0, -70], [9, -50], [11, -24], [7, 6]]
         : kind === "guinea" ? [[9, -9], [12, 4], [4, 17], [-9, 24], [-22, 16], [-21, 0], [-8, -11]]
           : kind === "pony" ? [[-8, 5], [-9, -12], [0, -31], [8, -13], [8, 5]]
         : [[-9, 6], [-13, -6], [-6, -17], [6, -17], [13, -6], [9, 6]];
   const poly = smooth(shape);
-  furry(g, poly, c.ear, kind === "dog" ? 5 : 2.6, 2);
+  furry(g, poly, c.ear, hang ? (look.fur ?? 1) < 0.6 ? 2 : 5 : 2.6, 2);
+  if (look.tuft) {
+    g.strokeStyle = c.dark;
+    g.lineWidth = 1.5;
+    g.beginPath();
+    for (let i = -3; i <= 3; i++) {
+      g.moveTo(1 + i * 0.7, -29);
+      g.lineTo(2 + i * 1.5, -44 + Math.abs(i) * 2.4);
+    }
+    g.stroke();
+  }
   const path = new Path2D(`M${poly.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}Z`);
   g.save();
   g.clip(path);
-  soft(g, -4, kind === "dog" ? 0 : -10, 16, 26, c.light, 0.4);
-  if (kind === "dog") soft(g, 6, 38, 22, 22, c.dark, 0.6);
-  down(g, path, [-18, -74, 36, 124], 420, [c.light, c.dark, "#ffffff"], () => (kind === "dog" ? 1.5 : -1.5), rnd, 7);
+  soft(g, -4, hang ? 0 : -10, 16, 26, c.light, 0.4);
+  if (hang) soft(g, 6, 38, 22, 22, c.dark, 0.6);
+  if (curly) ringlets(g, 70, () => [-18 + rnd() * 36, -10 + rnd() * 54], c.light, c.dark, rnd);
+  else down(g, path, [-18, -74, 36, 128], 420, [c.light, c.dark, "#ffffff"], () => (hang ? 1.5 : -1.5), rnd, 7);
   g.restore();
-  if (kind === "dog" || kind === "guinea") return;
+  if (hang || kind === "guinea") return;
   const [sx, sy, dy] = kind === "cat" ? [0.62, 0.66, -1] : kind === "rabbit" ? [0.5, 0.8, -4] : kind === "pony" ? [0.5, 0.74, -3] : [0.66, 0.7, -1];
   const inner = smooth(shape.map(([x, y]) => [x * sx, y * sy + dy] as P));
   trace(g, inner);
@@ -455,22 +499,36 @@ function paintEar(g: Ctx, kind: string, c: Coat) {
   g.restore();
 }
 
-export function paintBeast(g: Ctx, kind: string, colour: string, young: boolean, k: number): BeastArt {
-  const set = COATS[kind]!;
-  const c = set[colour] ?? Object.values(set)[0]!;
+const SNOW = "#fbf8f3";
+export function paintBeast(g: Ctx, kind: string, d: Dress, young: boolean, k: number): BeastArt {
+  const { breed } = d;
+  const c = { ...coatOf(kind, breed, d.colour) };
+  const all = d.mark === "all";
+  if (d.eye) c.eye = d.eye;
+  if (all || d.mark === "socks") c.paw = SNOW;
+  if ((all && kind !== "pony") || d.mark === "bib") c.under = SNOW;
+  const blaze = all || d.mark === "blaze";
+  const look = lookOf(kind, breed);
+  const b = buildOf(kind, breed);
+  curly = !!look.curl;
   const tone = (hex: string, d: number) => `#${[1, 3, 5].map((i) => Math.max(0, Math.min(255, parseInt(hex.slice(i, i + 2), 16) + d)).toString(16).padStart(2, "0")).join("")}`;
   const tile = (hex: string, seed: number) => (hex === c.base ? furTile(g, c.base, c.light, c.dark, seed) : furTile(g, hex, tone(hex, 28), tone(hex, -34), seed));
-  return {
+  const art: BeastArt = {
     kind,
+    b,
+    look,
     coat: c,
     young,
     fur: tile(c.base, 3),
     pawFur: tile(c.paw, 4),
     underFur: tile(c.under, 6),
     tintFur: tile(c.tint ?? c.dark, 9),
-    head: sprite(-56, -50, 116, 100, k, (q) => paintHead(q, kind, c, BUILD[kind]!.fuzz)),
-    ear: sprite(-22, -78, 44, 130, k, (q) => paintEar(q, kind, c)),
+    head: sprite(-60, -64, 124, 120, k, (q) => paintHead(q, kind, c, b.fuzz, look, blaze)),
+    wear: d.wear,
+    ear: sprite(-26, -78, 52, 142, k, (q) => paintEar(q, kind, c, look)),
   };
+  curly = false;
+  return art;
 }
 
 const mixP = (a: P, b: P, t: number): P => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -500,11 +558,11 @@ function pose(b: Build, q: Pose): Joints {
 }
 
 /** How far her mouth is from her middle when she eats. */
-export const reach = (kind: string) => (BUILD[kind]!.dip[0] + 14) * BUILD[kind]!.scale;
+export const reach = (kind: string, breed = "") => (buildOf(kind, breed).dip[0] + 14) * buildOf(kind, breed).scale;
 /** Where her head is, for hearts and speech. */
-export const tall = (kind: string) => -(BUILD[kind]!.sit.n[1] - 40) * BUILD[kind]!.scale;
-export const bodyAt = (kind: string, t: number, u: number): P => {
-  const b = BUILD[kind]!;
+export const tall = (kind: string, breed = "") => -(buildOf(kind, breed).sit.n[1] - 40) * buildOf(kind, breed).scale;
+export const bodyAt = (kind: string, t: number, u: number, breed = ""): P => {
+  const b = buildOf(kind, breed);
   const p = mixP(b.sit.h, b.sit.c, t);
   return [(p[0] + u * b.rc * 0.7) * b.scale, p[1] * b.scale];
 };
@@ -545,8 +603,8 @@ export function drawBeast(g: Ctx, a: BeastArt, p: Pose) {
   const pony = a.kind === "pony";
   // Ponies rest on their feet.
   const q = pony && p.sit ? { ...p, sit: 0 } : p;
-  const b = BUILD[a.kind]!;
-  const c = a.coat;
+  const { b, look, coat: c } = a;
+  curly = !!look.curl;
   const j = pose(b, q);
   const turn = Math.abs(q.face) < 0.2 ? 0.2 * Math.sign(q.face || 1) : q.face;
   const size = b.scale * (a.young ? 0.86 : 1);
@@ -626,6 +684,7 @@ export function drawBeast(g: Ctx, a: BeastArt, p: Pose) {
   }
   g.clip();
   marks(g, a, b, j, ang, rh, rc);
+  if (look.swirl) rosettes(g, a, j, rh);
   // The chest shows its lighter side as she turns to you.
   const up = Math.max(q.sit, q.rear);
   if (c.under !== c.base && q.dip < 0.3 && !pony) {
@@ -672,14 +731,85 @@ export function drawBeast(g: Ctx, a: BeastArt, p: Pose) {
   g.fillRect(tx - 60, ty - 60, 120, 120);
   g.restore();
 
+  if (look.skirt) skirt(g, a, j, rh, rc);
   if (pony) mane(g, a, j, q);
+  if (look.ruff) {
+    if (a.kind === "rabbit") furry(g, oval(j.n[0] - 5 + q.hx * 0.6, j.n[1] + 3 + q.hy * 0.6, 21 * look.ruff, 19 * look.ruff), a.fur, 13, 2.8);
+    else furry(g, oval(j.n[0] - 1 + q.hx * 0.4, j.n[1] + 27, 26 * look.ruff, 17 * look.ruff), c.under === c.base ? a.fur : a.underFur, 13, 2.8);
+  }
+  if (a.wear && !pony) collar(g, a, b, j);
   head(g, a, b, j, q);
+  curly = false;
   g.restore();
 }
 
+/** A collar across her neck, square to the line from chest to head, with a tag. */
+function collar(g: Ctx, a: BeastArt, b: Build, j: Joints) {
+  const dx = j.c[0] - j.n[0];
+  const dy = j.c[1] - j.n[1];
+  const len = Math.hypot(dx, dy) || 1;
+  const down = Math.min(len * 0.7, 36);
+  const w = b.rn * (a.look.ruff ? 1.25 : 1.02);
+  g.save();
+  g.translate(j.n[0] - 4 + (dx / len) * down, j.n[1] + 4 + (dy / len) * down);
+  g.rotate(Math.atan2(dy, dx) - Math.PI / 2);
+  g.lineCap = "round";
+  for (const [col, lw, up] of [["rgba(20,10,6,.35)", 9, 2.5], [a.wear!, 7.5, 0], ["rgba(255,255,255,.35)", 1.8, -2]] as const) {
+    g.strokeStyle = col;
+    g.lineWidth = lw;
+    g.beginPath();
+    g.moveTo(-w, -5 + up);
+    g.quadraticCurveTo(0, 9 + up, w, -5 + up);
+    g.stroke();
+  }
+  g.fillStyle = "#e9c25a";
+  g.strokeStyle = "#8f6a1e";
+  g.lineWidth = 1.4;
+  g.beginPath();
+  g.arc(4, 9, 5.4, 0, 7);
+  g.fill();
+  g.stroke();
+  g.restore();
+}
+
+/** Whorls where her fur grows out in a star. */
+function rosettes(g: Ctx, a: BeastArt, j: Joints, rh: number) {
+  const r = rng(31);
+  g.save();
+  g.lineCap = "round";
+  for (const [t, up, w] of [[-0.35, -0.35, 1], [0.35, -0.55, 0.9], [0.05, 0.35, 0.85], [0.95, -0.1, 0.8]] as const) {
+    const [x, y] = mixP(j.h, j.c, t);
+    const n = rh * 0.62 * w;
+    for (let i = 0; i < 46; i++) {
+      const v = (i / 46) * 6.283;
+      const l = n * (0.75 + r() * 0.35);
+      g.strokeStyle = i % 2 ? a.coat.dark : a.coat.light;
+      g.globalAlpha = 0.4 + r() * 0.25;
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(x + Math.cos(v) * 2, y + up * rh + Math.sin(v) * 2);
+      g.quadraticCurveTo(x + Math.cos(v + 0.25) * l * 0.6, y + up * rh + Math.sin(v + 0.25) * l * 0.6, x + Math.cos(v) * l, y + up * rh + Math.sin(v) * l);
+      g.stroke();
+    }
+    soft(g, x, y + up * rh, 6, 6, a.coat.dark, 0.6);
+  }
+  g.restore();
+}
+
+/** Hair so long that it hides her feet. */
+function skirt(g: Ctx, a: BeastArt, j: Joints, rh: number, rc: number) {
+  const { base, tint, under, mark, light } = a.coat;
+  for (let i = 0; i <= 8; i++) {
+    const t = i / 8;
+    const [x, y] = mixP([j.h[0] - rh * 0.72, j.h[1]], [j.c[0] + rc * 0.35, j.c[1]], t);
+    const top = y - (rh + (rc - rh) * t) * (0.35 + Math.sin(t * Math.PI) * 0.4);
+    const end = Math.min(-1, top + 74);
+    lock(g, a, [x, top], [x - 3, (top + end) / 2], [x - 5, end], 10, 6.5, mark ? (i < 3 ? tint! : i < 6 ? under : base) : i % 2 ? base : light);
+  }
+}
+
 /** A lock of hair from a to b, drawn in strands. */
-function lock(g: Ctx, a: BeastArt, from: P, mid: P, to: P, w0: number, w1: number) {
-  const col = a.coat.mane!;
+function lock(g: Ctx, a: BeastArt, from: P, mid: P, to: P, w0: number, w1: number, col = a.coat.mane!) {
   furry(g, limb(from, mid, to, w0, w1), col, 3, 2.2);
   g.save();
   g.lineWidth = 1.3;
@@ -701,7 +831,8 @@ function mane(g: Ctx, a: BeastArt, j: Joints, q: Pose) {
     const p = mixP(top, low, t);
     const bow = Math.sin(t * Math.PI) * 5;
     const sway = Math.sin(q.step * 2 + i) * 4 * q.run;
-    lock(g, a, [p[0] - bow, p[1] - bow * 0.4], [p[0] + 1 - sway, p[1] + 15], [p[0] + 4 - sway * 2, p[1] + 32 - t * 6], 9, 3.5);
+    const m = a.look.mane ?? 1;
+    lock(g, a, [p[0] - bow, p[1] - bow * 0.4], [p[0] + 1 - sway, p[1] + 15 * m], [p[0] + 4 - sway * 2, p[1] + (32 - t * 6) * m], 9 * (0.5 + m * 0.5), 3.5 * m);
   }
 }
 
@@ -725,6 +856,10 @@ function marks(g: Ctx, a: BeastArt, _b: Build, j: Joints, ang: number, rh: numbe
   } else if (m === "patches") {
     furry(g, oval(-6, -rh * 0.5, rh * 0.9, rh * 0.72, 0.3), a.tintFur, 5);
     furry(g, oval(len * 0.86, -rc * 0.75, rc * 0.62, rc * 0.5, -0.2), a.tintFur, 5);
+  } else if (m === "line") {
+    furry(g, smooth([[-rh * 0.95, -rh * 0.55], [-rh * 0.3, -rh * 1.02], [len * 0.6, -rc * 1.12], [len + rc * 0.7, -rc * 0.95], [len + rc * 0.7, -rc * 0.72], [len * 0.6, -rc * 0.86], [-rh * 0.25, -rh * 0.78], [-rh * 0.8, -rh * 0.36]]), a.tintFur, 3);
+  } else if (m === "mealy") {
+    soft(g, len * 0.45, rh * 0.95, len * 0.8, rh * 0.5, a.coat.tint!, 0.7);
   } else if (m === "dutch") {
     furry(g, smooth([[len * 0.42, -rc * 1.5], [len * 0.52, 0], [len * 0.4, rc * 1.6], [len + rc * 2, rc * 1.8], [len + rc * 2, -rc * 1.8]]), a.underFur, 5);
   }
@@ -735,7 +870,33 @@ function tail(g: Ctx, a: BeastArt, b: Build, j: Joints, q: Pose) {
   const x = j.h[0] - b.rh * 0.72;
   const y = j.h[1] - b.rh * (0.42 - q.sit * 0.9 - q.lie * 0.4);
   const w = q.tail;
-  if (a.kind === "dog") {
+  const how = a.look.tail;
+  if (how === "plume") {
+    const s = Math.max(q.sit, q.lie);
+    const fill = a.fur;
+    if (s > 0.5) furry(g, limb([x + 8, -12], [x - 38, -10 - w * 8], [x - 34 + w * 10, -44 - w * 16], 9, 10, 17), fill, 12, 2.8);
+    else furry(g, limb([x + 10, y + 2], [x - 50, y + 2 - w * 10], [x - 40 + w * 20, y - 62], 9, 9, 18), fill, 12, 2.8);
+  } else if (how === "pom") {
+    const tip: P = [x - 16 + w * 16, y - 40 * (1 - q.lie * 0.5) - w * 4];
+    g.strokeStyle = a.coat.base;
+    g.lineWidth = 7;
+    g.beginPath();
+    g.moveTo(x + 10, y + 4);
+    g.quadraticCurveTo(x - 10, y - 8, ...tip);
+    g.stroke();
+    furry(g, oval(...tip, 13, 13), a.fur, 6);
+  } else if (how === "whip") {
+    furry(g, limb([x + 10, y + 2], [x - 26, y + 2 - w * 8], [x - 56 + w * 8, y - 20 * (1 - q.lie * 0.8) - w * 22], 6, 2, 4.5), a.fur, 1.6, 1.6);
+  } else if (how === "short") {
+    furry(g, limb([x + 10, y + 4], [x - 6, y - 8], [x - 10 + w * 12, y - 32], 6.5, 3.6, 5.5), a.fur, 2, 2);
+  } else if (how === "thin" && a.kind === "dog") {
+    furry(g, limb([x + 10, y + 4], [x - 30, y + 4 - w * 16], [x - 54 + w * 12, y - 26 * (1 - q.lie * 0.8) - w * 20], 9.5, 3, 8), a.fur, 2, 2);
+  } else if (how === "thin" && a.kind === "cat") {
+    const s = Math.max(q.sit, q.lie);
+    furry(g, s > 0.5 ? limb([x + 8, -8], [x - 34, -5 - w * 8], [x - 32 + w * 10, -36 - w * 16], 5, 3, 5) : limb([x + 8, y + 2], [x - 46, y - 2 - w * 10], [x - 36 + w * 20, y - 74], 5, 3, 5), a.coat.mark === "points" ? a.tintFur : a.fur, 1.6, 1.8);
+  } else if (how === "thin") {
+    furry(g, limb([x + 4, y + 16], [x - 14, y + 20], [x - 26, y + 14 - w * 8], 3.4, 1.6), a.fur, 1.2, 1.4);
+  } else if (a.kind === "dog") {
     const up = 1 - q.lie * 0.6 - q.sit * 0.35;
     furry(g, limb([x + 10, y + 4], [x - 34, y - 10 * up - w * 18], [x - 40 + w * 24, y - 52 * up - w * 6], 8, 4.5, 11), a.fur, 7);
   } else if (a.kind === "cat") {
@@ -779,32 +940,39 @@ function head(g: Ctx, a: BeastArt, _b: Build, j: Joints, q: Pose) {
   g.translate(j.n[0] + q.hx, j.n[1] + q.hy + q.fluff * 4);
   g.rotate(q.head + q.dip * (kind === "dog" || kind === "cat" ? 0.42 : kind === "pony" ? 0.6 : 0.2));
   const big = (a.young ? 1.1 : 1) * (kind === "dog" ? 0.98 : kind === "cat" ? 0.94 : 1);
-  g.scale(big, big);
-  const e = EARS[kind]!;
+  const [hw, hh] = a.look.head ?? [1, 1];
+  g.scale(big * hw, big * hh);
+  const { drop, earSize = 1, earAt, earTurn } = a.look;
+  const e = { at: earAt ?? EARS[kind]!.at, turn: earTurn ?? EARS[kind]!.turn };
+  const over = kind === "dog" || kind === "guinea" || !!drop;
   const back = Math.min(1, q.lie * 0.7 + q.fluff * 0.8 + q.run * 0.5);
   const ear = (i: 0 | 1) => {
     g.save();
     g.translate(...e.at[i]);
     const s = i ? 1 : -1;
-    const sway = kind === "dog" ? q.run * Math.sin(q.step * 2) * 0.3 * s : 0;
-    g.rotate(e.turn[i] + sway + (kind === "rabbit" ? -back * 1.15 : kind === "dog" || kind === "guinea" ? 0 : kind === "pony" ? -back * 0.7 : s * back * 0.42) + q.open * 0.12 * s);
-    if (i && kind !== "rabbit" && kind !== "pony") g.scale(-0.94, 1);
+    const sway = kind === "dog" || drop ? q.run * Math.sin(q.step * 2) * 0.3 * s : 0;
+    g.rotate(e.turn[i] + sway + (over ? 0 : kind === "rabbit" ? -back * 1.15 : kind === "pony" ? -back * 0.7 : s * back * 0.42) + q.open * 0.12 * s);
+    if (i && (drop || (kind !== "rabbit" && kind !== "pony"))) g.scale(-0.94, 1);
+    g.scale(earSize, earSize);
     stamp(g, a.ear);
     g.restore();
   };
-  if (kind !== "dog" && kind !== "guinea") {
+  if (!over) {
     ear(1);
     ear(0);
   }
   stamp(g, a.head);
-  if (kind === "dog" || kind === "guinea") {
+  if (over) {
     ear(0);
     ear(1);
   }
-  if (kind === "pony") lock(g, a, [2, -34], [11, -24], [15, -12], 6, 2);
+  if (kind === "pony") {
+    const m = a.look.mane ?? 1;
+    lock(g, a, [2, -34], [11, -24], [13 + m * 2, -24 + m * 12], 6 * m, 2 * m);
+  }
   // Mouth.
   if (q.beak > 0.08) {
-    const [mx, my, s] = kind === "dog" ? [9, 21, 1] : kind === "cat" ? [6, 17, 0.62] : kind === "rabbit" ? [6, 19, 0.45] : kind === "pony" ? [39, 38, 0.6] : kind === "guinea" ? [8, 18, 0.5] : [7, 15, 0.45];
+    const [mx, my, s] = kind === "dog" ? [9, 21, 1] : kind === "cat" ? [6, 17 - (a.look.flat ?? 0), 0.62] : kind === "rabbit" ? [6, 19, 0.45] : kind === "pony" ? [39, 38, 0.6] : kind === "guinea" ? [8, 18, 0.5] : [7, 15, 0.45];
     g.save();
     g.translate(mx, my);
     g.scale(s, s);
@@ -820,6 +988,26 @@ function head(g: Ctx, a: BeastArt, _b: Build, j: Joints, q: Pose) {
     g.ellipse(0, 5 + q.beak * 10, 6.5, 3 + q.beak * (kind === "dog" ? 8 : 3), 0, 0, 7);
     g.fill();
     g.restore();
+  }
+  if (a.wear && kind === "pony") {
+    // Her headcollar: a noseband, a cheek strap and one behind her ears.
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    for (const [col, lw, o] of [["rgba(20,10,6,.35)", 6.5, 1.6], [a.wear, 5, 0]] as const) {
+      g.strokeStyle = col;
+      g.lineWidth = lw;
+      g.beginPath();
+      g.moveTo(17, 21 + o);
+      g.quadraticCurveTo(27, 14 + o, 42, 6 + o);
+      g.moveTo(19, 20 + o);
+      g.lineTo(-10, 2 + o);
+      g.quadraticCurveTo(-14, -14 + o, -8, -32 + o);
+      g.stroke();
+    }
+    g.fillStyle = "#e9c25a";
+    g.beginPath();
+    g.arc(18, 20, 4, 0, 7);
+    g.fill();
   }
   const { at, r } = EYES[kind]!;
   at.forEach(([x, y], i) => eye(g, a, x, y, r * (i ? 0.94 : 1), q));
@@ -839,7 +1027,7 @@ function eye(g: Ctx, a: BeastArt, x: number, y: number, r: number, q: Pose) {
   g.ellipse(0, 0, r, r * (cat ? 0.88 : 1), 0, 0, 7);
   g.clip();
   const i = g.createRadialGradient(0, r * 0.35, 0.5, 0, 0, r);
-  i.addColorStop(0, cat ? "#eef0a8" : a.coat.eye);
+  i.addColorStop(0, a.coat.mark === "points" ? "#cfeaff" : cat ? "#eef0a8" : a.coat.eye);
   i.addColorStop(0.55, a.coat.eye);
   i.addColorStop(1, "#1d100b");
   g.fillStyle = i;
