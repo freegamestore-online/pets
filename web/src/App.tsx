@@ -1,10 +1,11 @@
 import { GameShell, GameTopbar, useSound } from "@freegamestore/games";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { atHome, dressPage, watch } from "./game/copy";
+import { dressPage, watch } from "./game/copy";
 import type { Topic } from "./game/guides";
 import * as S from "./game/sim";
-import { type Kind, KINDS, SPECIES } from "./game/species";
+import { type Kind, SPECIES } from "./game/species";
 import { type Snap, Stage } from "./game/stage";
+import { Adopt } from "./ui/adopt";
 import { Bar, Btn, Icon, type IconName } from "./ui/bits";
 import { GuideSheet } from "./ui/guide";
 import { CheckSheet, FoodSheet, More, MoreSheet, PlaySheet, ShopSheet, TrainSheet } from "./ui/sheets";
@@ -14,7 +15,7 @@ const SHEETS = { food: FoodSheet, play: PlaySheet, train: TrainSheet, check: Che
 
 const Rules = ({ pet }: { pet: S.Pet }) => (
   <div className="grid gap-3 text-[16px] leading-snug">
-    <p>Choose one pet. She's yours for good, she lives in your kitchen, and she needs you every day. A pony lives in her stable.</p>
+    <p>Choose one pet, her breed and how she looks. She's yours for good, she lives in your kitchen, and she needs you every day. A pony lives in her stable.</p>
     <p><b>Care guide:</b> tap the book to learn how to look after a real one.</p>
     <p><b>Food and water:</b> feed her different foods and change her water. Hold to fill, and let go in the green band.</p>
     <p><b>Clean:</b> rub the mess away with your finger.</p>
@@ -33,7 +34,7 @@ const Rules = ({ pet }: { pet: S.Pet }) => (
 export default function App({ pick = null, moved = false }: { pick?: Kind | null; moved?: boolean }) {
   const [stage] = useState(() => {
     const st = new Stage();
-    if (pick && pick in SPECIES && pick !== st.read().pet.kind) st.dress(pick, SPECIES[pick].coats[0]!.id);
+    if (pick && pick in SPECIES && pick !== st.read().pet.kind) st.dress(pick);
     if (moved) st.say("She's on your home screen now. This page is free for a new pet.", 8);
     return st;
   });
@@ -99,7 +100,7 @@ function Kitchen({ stage, s }: { stage: Stage; s: Snap }) {
     <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-paper text-ink landscape:flex-row">
       <div className="relative min-h-0 min-w-0 flex-1">
         <canvas ref={canvas} className="absolute inset-0 h-full w-full touch-none" role="img" aria-label={p.adopted ? `${p.name}, your ${sp.one}, ${where}` : `A ${sp.one} ${where}`} />
-        <div className="pointer-events-none absolute inset-x-2 top-2 flex justify-center" aria-live="polite">
+        <div className="pointer-events-none absolute left-2 right-[66px] top-2 flex justify-center" aria-live="polite">
           {s.hazard ? (
             <Btn look="main" className="pointer-events-auto !bg-danger shadow-lg" onClick={() => stage.fixHazard()}>
               {s.hazard}
@@ -114,16 +115,16 @@ function Kitchen({ stage, s }: { stage: Stage; s: Snap }) {
           ) : null}
         </div>
         {(free || !p.adopted) && !open && !page && !s.hazard && (
-          <button type="button" onClick={() => guide("food")} className="absolute bottom-2 right-2 flex min-h-[44px] items-center gap-1.5 rounded-full border border-line bg-paper px-3 text-[14px] font-bold shadow-md">
+          <button type="button" onClick={() => guide("food")} className="absolute right-2 top-2 flex h-[52px] w-[52px] flex-col items-center justify-center rounded-2xl border border-line bg-paper text-[12px] font-bold leading-tight shadow-md">
             <Icon name="book" size={20} />
             Guide
           </button>
         )}
       </div>
-      <div className={`flex shrink-0 flex-col justify-center border-t border-line bg-paper p-2 ${p.adopted ? "h-[156px]" : p.past.length ? "h-[176px]" : "h-[216px]"} landscape:h-auto landscape:w-[236px] landscape:border-l landscape:border-t-0`}>
+      <div className={`flex shrink-0 flex-col justify-center border-t border-line bg-paper p-2 ${p.adopted ? "h-[156px]" : "h-[216px]"} landscape:h-auto landscape:w-[236px] landscape:border-l landscape:border-t-0`}>
         {!p.adopted ? <Adopt key={p.past.length} stage={stage} pet={p} more={() => setOpen("more")} /> : !p.alive ? <Farewell stage={stage} pet={p} more={() => setOpen("more")} /> : s.mode === "home" ? <Care stage={stage} pet={p} open={setOpen} /> : <Task stage={stage} s={s} />}
       </div>
-      {page && <GuideSheet kind={p.kind} start={page} onClose={() => setPage(null)} />}
+      {page && <GuideSheet kind={p.kind} breed={p.breed} start={page} onClose={() => setPage(null)} />}
       {Panel && <Panel stage={stage} pet={p} onClose={() => setOpen(null)} />}
     </div>
   );
@@ -144,59 +145,13 @@ function Care({ stage, pet, open }: { stage: Stage; pet: S.Pet; open: (o: Open) 
   return (
     <div className="grid h-full grid-cols-4 grid-rows-2 gap-1.5 landscape:max-h-[340px] landscape:grid-cols-2 landscape:grid-rows-4">
       {list.map(([icon, label, value, go]) => (
-        <button key={icon} type="button" aria-label={label} onClick={go} className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl border bg-panel px-2 transition-transform active:scale-[.97] ${icon !== "train" && value >= 0 && value < 25 ? "border-danger text-danger" : "border-line"}`}>
-          <Icon name={icon} size={22} />
+        <button key={icon} type="button" aria-label={icon === "check" && S.jobDue(pet) ? `${label}, something to do today` : label} onClick={go} className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl border bg-panel px-2 transition-transform active:scale-[.97] ${icon !== "train" && value >= 0 && value < 25 ? "border-danger text-danger" : "border-line"}`}>
+          <span className="relative"><Icon name={icon} size={22} />{icon === "check" && S.jobDue(pet) && <span className="absolute -right-2 -top-1 h-2.5 w-2.5 rounded-full bg-accent" />}</span>
           <span className="whitespace-nowrap text-[13px] font-bold leading-tight">{label}</span>
           {icon === "train" ? <span className="text-[12px] font-semibold leading-none text-muted">Trust {S.bondLevel(pet)}</span> : value >= 0 ? <Bar value={value} label={label} /> : <span className="text-[12px] font-semibold leading-none text-muted">{pet.coins} coins</span>}
         </button>
       ))}
     </div>
-  );
-}
-
-function Adopt({ stage, pet, more }: { stage: Stage; pet: S.Pet; more: () => void }) {
-  // After a loss the animal is settled already.
-  const again = pet.past.length > 0;
-  const [step, setStep] = useState(again ? 1 : 0);
-  const sp = SPECIES[pet.kind];
-  const [name, setName] = useState<string | null>(null);
-  if (step === 0)
-    return (
-      <div className="mx-auto grid w-full max-w-[420px] gap-1.5">
-        <div className="grid grid-cols-5 gap-1 landscape:grid-cols-3" role="group" aria-label="Choose your pet">
-          {KINDS.map((k: Kind) => (
-            <button key={k} type="button" aria-label={SPECIES[k].label} aria-pressed={pet.kind === k} onClick={() => stage.dress(k, SPECIES[k].coats[0]!.id)} className={`flex min-h-[54px] min-w-0 flex-col items-center justify-center rounded-xl border-2 bg-panel text-[12px] font-bold leading-tight landscape:min-h-[44px] ${pet.kind === k ? "border-accent" : "border-line"}`}>
-              <img src={`/${k}.svg`} alt="" width="32" height="32" className="rounded-lg" />
-              <span className="landscape:sr-only">{k === "guinea" ? "Guinea" : SPECIES[k].label}</span>
-            </button>
-          ))}
-        </div>
-        <p className="text-center text-[13px] font-medium leading-tight text-muted">One pet, for good. You can't swap her later.</p>
-        <div className="flex gap-1.5">
-          {!atHome() && <Btn className="grid place-items-center" aria-label="Add her to your home screen" onClick={more}><Icon name="home" /></Btn>}
-          <Btn look="main" className="flex-1 text-[16px]" onClick={() => setStep(1)}>Choose the {sp.one}</Btn>
-        </div>
-      </div>
-    );
-  return (
-    <form className="mx-auto grid w-full max-w-[420px] grid-cols-[minmax(0,1fr)] gap-2" onSubmit={(e) => { e.preventDefault(); stage.audio.wake(); stage.adopt(name ?? sp.name); }}>
-      <div className="flex justify-between gap-1" role="group" aria-label="Her colour">
-        {sp.coats.map((c) => (
-          <button key={c.id} type="button" aria-label={c.name} aria-pressed={pet.colour === c.id} onClick={() => stage.dress(pet.kind, c.id)} className={`grid h-[44px] min-w-0 flex-1 place-items-center rounded-xl border-2 ${pet.colour === c.id ? "border-accent" : "border-line"}`}>
-            {/* dynamic: her colours */}
-            <span className="h-6 w-6 rounded-full border border-line" style={{ background: `linear-gradient(${c.dot[0]} 46%, ${c.dot[1]} 50%)` }} />
-          </button>
-        ))}
-      </div>
-      <label className="flex items-center gap-2 text-[15px] font-semibold">
-        Name
-        <input value={name ?? sp.name} maxLength={12} onChange={(e) => setName(e.target.value)} className="h-[44px] min-w-0 flex-1 select-text rounded-xl border border-line bg-panel px-3 text-[16px]" />
-      </label>
-      <div className="flex gap-2">
-        {!again && <Btn onClick={() => setStep(0)}>Back</Btn>}
-        <button type="submit" className="min-h-[44px] flex-1 rounded-xl bg-accent text-[16px] font-bold text-paper">Bring her home</button>
-      </div>
-    </form>
   );
 }
 

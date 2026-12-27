@@ -1,8 +1,14 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fresh, type Pet } from "./game/sim";
+import { BREEDS, breedOf, choices, PLAIN } from "./game/breeds";
+import { PLUMAGE } from "./game/art";
+import { FISH } from "./game/fish";
+import { COATS } from "./game/looks";
+import { PARROT } from "./game/parrot";
+import { fresh, live, load, type Pet } from "./game/sim";
 import { KINDS, SPECIES } from "./game/species";
+import { TORTOISE } from "./game/tortoise";
 
 let frame: FrameRequestCallback = () => {};
 let now = 0;
@@ -81,6 +87,7 @@ afterEach(async () => {
 const adopt = async (label: string) => {
   await press(label);
   await press("Choose the");
+  await press("Next");
   await press("Bring her home");
   await run(1);
 };
@@ -177,10 +184,82 @@ it("follows care with a fact about the real animal", async () => {
 
 it("carries on with a pet from the six-pet version", async () => {
   const old = { ...fresh(), adopted: true, kind: "cat", name: "Luna", colour: "ginger", coins: 7, seen: Date.now() } as Pet;
+  // She was saved before breeds, collars and daily jobs.
+  for (const k of ["breed", "style", "cared"] as const) delete (old as Partial<Pet>)[k];
   localStorage.setItem("pets-copy-1", JSON.stringify(old));
   localStorage.setItem("pets-taken", "1");
   await show("/pet/1/", true);
-  await run(2);
-  expect(pet("pets-copy-1")).toMatchObject({ kind: "cat", name: "Luna", colour: "ginger", coins: 7, adopted: true });
+  await run(20);
+  expect(pet("pets-copy-1")).toMatchObject({ kind: "cat", name: "Luna", colour: "ginger", coins: 7, adopted: true, breed: "", style: PLAIN });
   expect(box.textContent).not.toContain("Choose the");
+});
+
+it("lets you choose a breed and dress her, for good", async () => {
+  await show();
+  await press("Dog");
+  await press("Choose the dog");
+  await press("Poodle");
+  await press("Next");
+  await press("Black");
+  await press("Markings");
+  await press("Socks");
+  await press("Size");
+  await press("Small");
+  await press("Collar");
+  await press("Red");
+  await press("Bring her home");
+  await run(1);
+  expect(pet()).toMatchObject({ kind: "dog", breed: "poodle", style: { mark: "socks", size: "small", wear: "red" } });
+  await press("Guide");
+  await act(async () => box.querySelectorAll<HTMLElement>('[aria-label="Pages"] button')[3]!.click());
+  expect(box.textContent).toContain("Poodle:");
+  await press("Close");
+  // The care her breed needs is offered once a day.
+  const { job } = breedOf("dog", "poodle");
+  await press("Check-up");
+  await press(job!.button);
+  await run(1);
+  expect(pet().cared).toBe(0);
+  await press("Check-up");
+  expect(button("Done for today").disabled).toBe(true);
+  await press("Album");
+  await press("Blue");
+  expect(pet().style.wear).toBe("blue");
+});
+
+it("keeps the breed when a new one moves in after a loss", async () => {
+  localStorage.setItem("pets-tab", JSON.stringify({ ...fresh(undefined, "cat"), breed: "siamese", colour: "seal", adopted: true, name: "Pip", seen: Date.now() - 9 * 864e5 }));
+  await show();
+  await press("Welcome a new cat");
+  await press("Bring her home");
+  await run(1);
+  expect(pet()).toMatchObject({ breed: "siamese", past: [{ breed: "siamese" }] });
+});
+
+it("draws every breed in every colour and choice", async () => {
+  for (const kind of KINDS)
+    for (const b of BREEDS[kind]) {
+      expect(b.coats.length, `${kind} ${b.id}`).toBeGreaterThan(0);
+      expect(b.coats.length).toBeLessThan(7);
+      if (["dog", "cat", "rabbit", "hamster", "guinea", "pony"].includes(kind)) for (const c of b.coats) expect((COATS[`${kind}/${b.id}`] ?? COATS[kind])?.[c.id], `${kind}/${b.id}/${c.id}`).toBeTruthy();
+      const tints: Record<string, object> = { fish: FISH, tortoise: TORTOISE, budgie: PLUMAGE, parrot: PARROT };
+      if (tints[kind]) for (const c of b.coats) expect(Object.keys(tints[kind]!), `${kind}/${b.id}`).toContain(c.id);
+      expect(choices(kind, b.id, b.coats[0]!.id).length).toBeGreaterThan(0);
+      if (b.job) expect(b.job.why).toMatch(/\.$/);
+    }
+});
+
+it("finds the breed of a parrot saved before breeds", () => {
+  const { breed: _, ...old } = { ...fresh(undefined, "parrot"), adopted: true, colour: "pink", seen: Date.now() };
+  localStorage.setItem("pets-tab", JSON.stringify(old));
+  expect(load()).toMatchObject({ kind: "parrot", colour: "pink", breed: "cockatoo" });
+});
+
+it("gives breeds that need more a need that drops faster", () => {
+  const day = (breed: string) => {
+    const p = { ...fresh(undefined, "cat"), breed, adopted: true, clean: 100, food: 100, water: 100 };
+    live(p, 0.3, false, () => 1);
+    return p.clean;
+  };
+  expect(day("persian")).toBeLessThan(day(""));
 });
