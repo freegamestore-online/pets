@@ -441,7 +441,7 @@ export function plea(p: Pet): string {
   const sp = SPECIES[p.kind];
   let say = "";
   each(p, () => {
-    if (!say && p.ill && p.ill.wait <= 0) say = `${p.name} is ill. She needs medicine.`;
+    if (!say && p.ill && p.ill.wait <= 0) say = `${p.name} is ill and needs medicine.`;
   });
   each(p, () => {
     if (!say && p.health < 30) say = `${p.name} is very weak.`;

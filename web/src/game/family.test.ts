@@ -112,3 +112,17 @@ it("speaks of a boy", () => {
   expect(he("m", "She's full. Give her different foods in her bowl. Stroke her.")).toBe("He's full. Give him different foods in his bowl. Stroke him.");
   expect(he("f", "She's full.")).toBe("She's full.");
 });
+
+it("never calls a pet he or she by the sex of another", () => {
+  // The screen words each message for the pet in the lead, so one about a friend can't say he or she.
+  for (const kind of KINDS) {
+    const p = home(kind, "fm", { food: 95, water: 95, clean: 95, rest: 95 });
+    const [bea] = p.mates;
+    for (const state of [{ ill: { kind: "cold" as const, doses: 0, wait: 0 } }, { health: 20 }, { fun: 5 }]) {
+      Object.assign(bea!, { ill: null, health: 100, fun: 90 }, state);
+      const said = S.plea(p);
+      expect(said).toContain("Bea");
+      expect(he("m", said)).toBe(said);
+    }
+  }
+});
