@@ -18,7 +18,7 @@ export const DENS: Record<Kind, Den> = {
   rabbit: { counter: -62, floor: 62, roam: 48, cupY: 158, clean: { x: 0, y: 96, z: 1.16 }, ...beast("rabbit", 0.94, 116, 122) },
   hamster: { counter: 66, roam: 48, cupY: 154, clean: { x: 0, y: 66, z: 1.18 }, ...beast("hamster", 1.18, 98, 96) },
   fish: { counter: 66, y: 0, size: 0.7, roam: 52, top: 40, foodX: -34, waterX: 40, eatX: -30, cupY: 150, clean: { x: 0, y: 0, z: 1.08 } },
-  budgie: { counter: 66, y: 0, size: 0.6, roam: 70, top: 92, foodX: -K.DISH, waterX: K.DISH, eatX: -34, cupY: 146, clean: { x: 0, y: 52, z: 1.22 } },
+  budgie: { counter: 66, y: 0, size: 0.6, roam: 70, top: 92, foodX: -88, waterX: 88, eatX: -34, cupY: 146, clean: { x: 0, y: 52, z: 1.22 } },
   ...N.DENS2,
 };
 

@@ -58,7 +58,7 @@ type More = "guinea" | "tortoise" | "parrot" | "pony";
 export const DENS2: Record<More, Den> = {
   guinea: { counter: -62, floor: 62, roam: 48, cupY: 158, clean: { x: 0, y: 96, z: 1.16 }, ...beast("guinea", 1.12, 116, 124) },
   tortoise: { counter: 66, y: 92, size: 0.76, roam: 34, top: 110, foodX: -112, waterX: 112, eatX: -34, cupY: 154, clean: { x: 0, y: 40, z: 1.4 } },
-  parrot: { counter: 66, y: 0, size: 1.08, roam: 48, top: 160, foodX: -K.DISH, waterX: K.DISH, eatX: 4, cupY: 146, clean: { x: 0, y: 52, z: 1.22 } },
+  parrot: { counter: 66, y: 0, size: 1.08, roam: 48, top: 160, foodX: -88, waterX: 88, eatX: 4, cupY: 146, clean: { x: 0, y: 52, z: 1.22 } },
   pony: { counter: -40, floor: 58, roam: 16, cupY: 158, clean: { x: 4, y: 20, z: 1.16 }, ...beast("pony", 1.12, 122, 134) },
 };
 export const SPOTS2: Record<string, { x: number; y: number }> = {
@@ -308,15 +308,16 @@ export function tableFront(g: Ctx, p: Pet, hazard: string) {
 export function standBack(g: Ctx, p: Pet, t: number) {
   const has = (id: string) => p.owned.includes(id);
   const top = K.TOP + 12;
+  const wide = K.halfOf(p) - 121; // room for each bird who moves in
   const sway = Math.sin(t * 1.3) * 0.05;
   const wood = (x: number) => K.grad(g, x - 6, 0, x + 6, 0, [[0, "#8a5f35"], [0.35, "#cf9f66"], [1, "#74491f"]]);
-  for (const x of [-116, 116]) {
+  for (const x of [-116 - wide, 116 + wide]) {
     g.fillStyle = wood(x);
     box(g, x - 6, top, 12, K.FLOOR - top, 5);
     g.fill();
   }
   g.fillStyle = K.grad(g, 0, top - 6, 0, top + 8, [[0, "#d8ab72"], [1, "#8a5f35"]]);
-  box(g, -124, top - 6, 248, 13, 6);
+  box(g, -124 - wide, top - 6, 248 + wide * 2, 13, 6);
   g.fill();
   if (has("swing")) {
     g.save();
@@ -359,14 +360,15 @@ export function standBack(g: Ctx, p: Pet, t: number) {
     });
     g.restore();
   }
-  if (has("bunting")) bunting(g, -110, 110, top + 6, 13);
+  if (has("bunting")) bunting(g, -110 - wide, 110 + wide, top + 6, 13);
 }
 
 export function standBase(g: Ctx, p: Pet, tint: string) {
   const has = (id: string) => p.owned.includes(id);
   const { FLOOR } = K;
+  const wide = K.halfOf(p) - 121;
   g.fillStyle = "rgba(40,20,5,.3)";
-  ell(g, 6, FLOOR + 22, 138, 15);
+  ell(g, 6, FLOOR + 22, 138 + wide, 15);
   if (has("ladder")) {
     g.strokeStyle = "#b07a45";
     g.lineWidth = 6;
@@ -396,12 +398,12 @@ export function standBase(g: Ctx, p: Pet, tint: string) {
   g.fill();
   g.fillStyle = K.grad(g, 0, -7, 0, 14, [[0, "#c1945f"], [0.4, "#94683a"], [1, "#5b3c1e"]]);
   g.beginPath();
-  g.moveTo(-124, -2);
+  g.moveTo(-124 - wide, -2);
   g.bezierCurveTo(-80, -4, -30, 2, 0, 0);
-  g.bezierCurveTo(40, -2, 80, 3, 124, -3);
-  g.lineTo(124, 9);
+  g.bezierCurveTo(40, -2, 80, 3, 124 + wide, -3);
+  g.lineTo(124 + wide, 9);
   g.bezierCurveTo(80, 18, 40, 13, 0, 16);
-  g.bezierCurveTo(-40, 18, -80, 11, -124, 11);
+  g.bezierCurveTo(-40, 18, -80, 11, -124 - wide, 11);
   g.fill();
   g.strokeStyle = "rgba(50,28,10,.35)";
   g.lineWidth = 1.2;
@@ -412,11 +414,11 @@ export function standBase(g: Ctx, p: Pet, tint: string) {
     g.stroke();
   }
   // Tray, lined with paper.
-  g.fillStyle = K.grad(g, -130, 0, 130, 0, [[0, "#8a5f35"], [0.3, "#c99a63"], [1, "#74491f"]]);
-  box(g, -132, FLOOR - 12, 264, 34, 9);
+  g.fillStyle = K.grad(g, -130 - wide, 0, 130 + wide, 0, [[0, "#8a5f35"], [0.3, "#c99a63"], [1, "#74491f"]]);
+  box(g, -132 - wide, FLOOR - 12, 264 + wide * 2, 34, 9);
   g.fill();
   g.fillStyle = "#f1ecdf";
-  ell(g, 0, FLOOR - 2, 120, 13);
+  ell(g, 0, FLOOR - 2, 120 + wide, 13);
   g.strokeStyle = "rgba(60,50,30,.28)";
   g.lineWidth = 2;
   g.stroke();
@@ -424,8 +426,8 @@ export function standBase(g: Ctx, p: Pet, tint: string) {
     shadow(g, 70, FLOOR - 1, 24);
     drawThing(g, "puzzle", 70, FLOOR - 22, 1.25);
   }
-  K.dish(g, -K.DISH, p.food, false, tint, 0);
-  K.dish(g, K.DISH, p.water, true, "", 1 - p.water / 45);
+  K.dish(g, -K.dishAt(p), p.food, false, tint, 0);
+  K.dish(g, K.dishAt(p), p.water, true, "", 1 - p.water / 45);
 }
 
 /* ---------- the pony's stable ---------- */

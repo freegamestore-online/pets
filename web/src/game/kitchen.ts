@@ -11,7 +11,6 @@ export interface View {
 }
 
 export const FLOOR = 98; // cage tray
-export const DISH = 88; // dishes hang this far either side of the middle
 const WALLS: Record<string, [string, string, string]> = {
   cream: ["#efe6d6", "#e4d8c3", "#cfc0a6"],
   sage: ["#c3d3bd", "#b3c6ac", "#97ad90"],
@@ -397,9 +396,13 @@ export function drawPan(g: Ctx, v: View, heat: number, t: number) {
 }
 
 export const TOP = -206;
-export const HALF = 121;
+/** Half as wide as the cage is: it grows with every bird who moves in, because birds need room to fly past each other. */
+export const halfOf = (p: Pick<Pet, "mates">) => 121 + 21 * p.mates.length;
+/** How far either side of the middle the dishes hang. */
+export const dishAt = (p: Pick<Pet, "mates">) => halfOf(p) - 33;
 
 export function cageBack(g: Ctx, pet: Pet, t: number, night: number) {
+  const HALF = halfOf(pet);
   // Bars behind her.
   g.strokeStyle = "rgba(120,96,56,.75)";
   g.lineWidth = 1.6;
@@ -635,6 +638,7 @@ export function drawMess(g: Ctx, m: Mess) {
 
 /** Tray, perch and dishes: in front of the bars, behind her. */
 export function cageBase(g: Ctx, pet: Pet, foodTint: string) {
+  const HALF = halfOf(pet);
   g.fillStyle = "rgba(40,20,5,.3)";
   g.beginPath();
   g.ellipse(6, FLOOR + 22, HALF + 14, 15, 0, 0, 7);
@@ -667,12 +671,13 @@ export function cageBase(g: Ctx, pet: Pet, foodTint: string) {
     g.lineTo(-95 + i * 25, 5 + (i % 2) * 2);
     g.stroke();
   }
-  dish(g, -DISH, pet.food, false, foodTint, 0);
-  dish(g, DISH, pet.water, true, "", 1 - pet.water / 45);
+  dish(g, -dishAt(pet), pet.food, false, foodTint, 0);
+  dish(g, dishAt(pet), pet.water, true, "", 1 - pet.water / 45);
 }
 
 /** The open front of the cage: only its outline, so nothing hides her. */
 export function cageFront(g: Ctx, pet: Pet) {
+  const HALF = halfOf(pet);
   const wire = grad(g, -HALF, 0, HALF, 0, [[0, "#8c6a30"], [0.3, "#e6c57c"], [0.7, "#b88f48"], [1, "#7c5c28"]]);
   g.strokeStyle = wire;
   g.lineWidth = 4.5;
