@@ -46,8 +46,8 @@ export function sun(clock: number) {
   return { up, low };
 }
 
-export function paintSky(g: Ctx, v: View, clock: number, open: number) {
-  const b = windowBox(v);
+/** The garden outside, seen through an opening. */
+export function paintGarden(g: Ctx, b: { x: number; y: number; w: number; h: number }, clock: number) {
   const { up, low } = sun(clock);
   g.save();
   g.beginPath();
@@ -96,8 +96,18 @@ export function paintSky(g: Ctx, v: View, clock: number, open: number) {
     g.arc(b.x + x + 9, b.y + b.h - 36, r * 0.8, 0, 7);
     g.fill();
   }
+  g.restore();
+}
+
+export function paintSky(g: Ctx, v: View, clock: number, open: number) {
+  const b = windowBox(v);
+  paintGarden(g, b, clock);
   // Glass: the right-hand pane swings in when the window is open.
   const mx = b.x + b.w / 2;
+  g.save();
+  g.beginPath();
+  g.rect(b.x, b.y, b.w, b.h);
+  g.clip();
   g.fillStyle = "rgba(255,255,255,.13)";
   g.beginPath();
   g.moveTo(b.x, b.y + 90);
@@ -386,8 +396,8 @@ export function drawPan(g: Ctx, v: View, heat: number, t: number) {
   g.restore();
 }
 
-const TOP = -206;
-const HALF = 121;
+export const TOP = -206;
+export const HALF = 121;
 
 export function cageBack(g: Ctx, pet: Pet, t: number, night: number) {
   // Bars behind her.

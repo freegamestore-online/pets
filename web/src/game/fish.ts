@@ -209,7 +209,7 @@ export function drawFish(g: Ctx, a: FishArt, q: Pose) {
   g.fill();
   g.fillStyle = "#171212";
   g.beginPath();
-  g.arc(48, -7.6, 5.6, 0, 7);
+  g.arc(48, -7.600, 5.6, 0, 7);
   g.fill();
   g.fillStyle = "#fff";
   g.beginPath();
