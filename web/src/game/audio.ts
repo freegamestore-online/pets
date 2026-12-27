@@ -94,6 +94,16 @@ export class Audio {
       case "fish":
         this.tone(420 + r * 120, 900, 0, 0.08, 0.12);
         return this.tone(560 + r * 120, 1150, 0.09, 0.07, 0.1);
+      case "guinea":
+        return this.wheek(0, 1 + r * 0.12);
+      case "tortoise": // hardly a sound: a puff of breath
+        return this.hiss(700 + r * 200, 0, 0.22, 0.12, 0.9);
+      case "parrot":
+        this.tone(1150 + r * 250, 1750, 0, 0.09, 0.13, "triangle", 50);
+        return this.tone(1650, 1050 + r * 200, 0.1, 0.13, 0.12, "triangle", 50);
+      case "pony": // a soft snort
+        for (let i = 0; i < 7; i++) this.hiss(420, i * 0.045, 0.05, 0.3 - i * 0.03, 0.9);
+        return;
       default: {
         const f = 2700 + r * 900;
         this.tone(f, f * 1.35, 0, 0.07, 0.16);
@@ -114,6 +124,25 @@ export class Audio {
     this.tone(1720 * k, 940 * k, at + len * 0.4, len * 0.6, 0.03, "sawtooth");
   }
 
+  private wheek(at: number, k: number) {
+    this.tone(900 * k, 2300 * k, at, 0.22, 0.13, "triangle");
+    this.tone(1800 * k, 4300 * k, at, 0.2, 0.04);
+  }
+
+  private neigh(k: number) {
+    this.tone(760 * k, 1250 * k, 0, 0.16, 0.1, "sawtooth", 18);
+    this.tone(1250 * k, 420 * k, 0.15, 0.75, 0.1, "sawtooth", 13);
+    this.tone(640 * k, 230 * k, 0.15, 0.75, 0.12, "triangle", 13);
+    for (let i = 0; i < 4; i++) this.hiss(420, 0.92 + i * 0.05, 0.05, 0.2, 0.9);
+  }
+
+  /** One note of her tune in the copying game. */
+  note(i: number) {
+    const f = [523, 659, 784, 1047][i] ?? 523;
+    this.tone(f, f * 1.02, 0, 0.3, 0.16, "triangle", 24);
+    this.tone(f * 2, f * 2.03, 0, 0.18, 0.05);
+  }
+
   /** Budgies ramble; the others say good morning in their own way. */
   warble(n = 9) {
     if (this.kind === "dog") {
@@ -123,6 +152,16 @@ export class Audio {
     if (this.kind === "cat") {
       // A purr.
       for (let i = 0; i < 16; i++) this.hiss(180, i * 0.065, 0.05, 0.3, 1.2);
+      return;
+    }
+    if (this.kind === "guinea") {
+      this.wheek(0, 1);
+      this.wheek(0.3, 1.1);
+      return this.wheek(0.58, 1.16);
+    }
+    if (this.kind === "pony") return this.neigh(1);
+    if (this.kind === "parrot") {
+      for (let i = 0; i < 5; i++) this.tone(900 + Math.random() * 900, 1000 + Math.random() * 900, i * 0.13, 0.11, 0.11, "triangle", Math.random() > 0.5 ? 45 : 0);
       return;
     }
     if (this.kind !== "budgie") {
@@ -162,6 +201,13 @@ export class Audio {
     }
     if (this.kind === "hamster") return this.tone(3600, 2500, 0, 0.22, 0.13, "triangle", 40);
     if (this.kind === "fish") return this.splash();
+    if (this.kind === "guinea") return this.tone(2600, 1700, 0, 0.3, 0.13, "triangle", 30);
+    if (this.kind === "tortoise") return this.hiss(900, 0, 0.5, 0.22, 0.8);
+    if (this.kind === "pony") return this.neigh(1.18);
+    if (this.kind === "parrot") {
+      this.tone(1100, 620, 0, 0.24, 0.16, "sawtooth", 80);
+      return this.tone(1180, 640, 0.3, 0.22, 0.14, "sawtooth", 80);
+    }
     this.tone(1500, 900, 0, 0.16, 0.14, "sawtooth", 70);
     this.tone(1650, 950, 0.2, 0.14, 0.12, "sawtooth", 70);
   }
@@ -170,7 +216,8 @@ export class Audio {
     if (this.kind === "dog") return this.tone(900, 560, 0, 0.5, 0.09, "triangle", 6);
     if (this.kind === "cat") return this.meow(0, 0.7, 0.72);
     if (this.kind === "fish") return this.tone(420, 190, 0, 0.3, 0.09);
-    if (this.kind === "rabbit") return this.hiss(1500, 0, 0.3, 0.08, 1);
+    if (this.kind === "rabbit" || this.kind === "tortoise") return this.hiss(1500, 0, 0.3, 0.08, 1);
+    if (this.kind === "pony") return this.tone(420, 210, 0, 0.6, 0.1, "triangle", 9);
     this.tone(1700, 1100, 0, 0.35, 0.1);
   }
 
