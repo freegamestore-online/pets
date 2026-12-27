@@ -21,7 +21,7 @@ const copies = (): Plugin => ({
       for (const [kind, label] of kinds) {
         const scope = `/pet/${n}/`;
         const source = JSON.stringify({ id: scope, name: `My ${label}`, short_name: `My ${label}`, description: `Look after your pet ${label === "Pet" ? "" : label.toLowerCase()}`.trim() + ".", start_url: kind ? `${scope}?pet=${kind}` : scope, scope, ...look, icons: icons(kind || "icon") });
-        this.emitFile({ type: "asset", fileName: `copies/${n}${kind && `-${kind}`}.webmanifest`, source });
+        this.emitFile({ type: "asset", fileName: "copies/" + n + (kind && "-" + kind) + ".webmanifest", source });
       }
   },
 });
@@ -57,18 +57,18 @@ export default defineConfig({
           },
         ],
       },
-      // `min_viewport_width` is a FreeGameStore field, so the type is widened to let it through.
+      // Every value is written out and no comment sits inside, because FreeGameStore reads this block as text.
+      // min_viewport_width is a FreeGameStore field, so the type is widened to let it through.
       manifest: {
         name: "Pets",
         short_name: "Pets",
         description: "Choose a pet and look after her in your kitchen: feed her, change her water, play, train her and keep her well.",
         start_url: "/",
-        // Written out, because the store's check reads these from the text.
         display: "standalone",
         orientation: "any",
         min_viewport_width: 320,
-        background_color: look.background_color,
-        theme_color: look.theme_color,
+        background_color: "#161a13",
+        theme_color: "#2f8f83",
         icons: [
           { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
           { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" },
