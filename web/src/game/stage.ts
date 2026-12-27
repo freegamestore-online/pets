@@ -19,6 +19,7 @@ import { type Env, Fetch, type Play, Pop, Rings, Runner, Wand, Wheel } from "./p
 import { beast } from "./homes2";
 import { breedOf, choices, eyeTint, PLAIN, SIZES, type Style, wearTint } from "./breeds";
 import type { Dress } from "./looks";
+import * as C from "./company";
 import * as S from "./sim";
 import { type Danger, type Food, type GameId, type Item, type Kind, SPECIES, type Trick } from "./species";
 import { drawThing } from "./things";
@@ -61,10 +62,23 @@ const walks = (k: Kind) => k !== "fish" && !bird(k);
 const CALLS: Partial<Record<Kind, string>> = { dog: "Woof!", cat: "Meow!", guinea: "Wheek!", pony: "Neigh!" };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
+/** What each pet has of her own on the screen: her body, where it is and what it's doing. */
+const BODY = ["art", "artKey", "pose", "at", "dir", "hop", "act", "idleIn", "blink", "gaze", "gazeIn", "tilt", "pet_", "strokes", "puppet", "extra", "zoom"] as const;
+type Body = Record<(typeof BODY)[number], unknown> & { at: { x: number; y: number }; hop: { x1: number } | null };
+const body = (): Body => ({ art: null, artKey: "", pose: { ...POSE }, at: { x: 0, y: 0 }, dir: 1, hop: null, act: { name: "none", t: 0, len: 0 }, idleIn: 1 + Math.random() * 3, blink: 1, gaze: 0.4, gazeIn: 2, tilt: 0, pet_: 0, strokes: new Strokes(), puppet: new Puppet(), extra: { zoom: 1, prop: "" }, zoom: 1 });
+
 export class Stage {
   pet = S.load();
   audio = new Audio();
   mode: Mode = "home";
+  /** The bodies of those who live with her, in the order of `pet.mates`. */
+  private buds: Body[] = [];
+  /** True while one of the others stands in the lead for a moment, to be moved or drawn. */
+  private guest = false;
+  /** The player is busy with one of them: the others stay at the side. */
+  private aside = false;
+  private plan: { t: number; id: number; run: () => void }[] = [];
+  private playIn = 6;
   private subs = new Set<() => void>();
   private snap: Snap;
   private canvas: HTMLCanvasElement | null = null;
@@ -130,23 +144,234 @@ export class Stage {
   constructor() {
     this.audio.kind = this.pet.kind;
     this.foodTint = SPECIES[this.pet.kind].foods[0]!.tint;
-    this.at.y = this.rest_();
     this.catchUp();
+    this.settle();
     this.snap = this.make();
   }
 
   private puppet = new Puppet();
   private get den() {
     const d = H.DENS[this.pet.kind];
-    const z = SIZES[this.pet.style.size] ?? 1;
-    const { kind, breed } = this.pet;
-    return bird(kind) || kind === "fish" || kind === "tortoise" ? { ...d, size: d.size * z, top: d.top * z } : { ...d, ...beast(kind, d.size * z, d.waterX, d.y, breed, this.puppet) };
+    const { kind, breed, mates } = this.pet;
+    const n = 1 + mates.length;
+    // Close to her for a wash, or in a game of her own, she's as big as when she lives alone.
+    const alone = n < 2 || (!this.guest && (this.mode === "clean" || this.mode === "play"));
+    const z = (SIZES[this.pet.style.size] ?? 1) * (alone ? 1 : C.shrink(kind, n));
+    const y = d.y + (alone || kind === "fish" ? 0 : C.depth(kind, this.lane, n));
+    if (bird(kind)) {
+      const x = K.dishAt(this.pet);
+      return { ...d, size: d.size * z, top: d.top * z, foodX: -x, waterX: x, eatX: -x - (d.foodX - d.eatX) * z, roam: n < 2 ? d.roam : x - 10 };
+    }
+    const roam = n < 2 ? d.roam : kind === "fish" ? 74 : Math.min(104, d.waterX - 22, kind === "tortoise" ? 104 : 156 - Math.abs(d.eatX - d.foodX) * z);
+    if (kind === "fish" || kind === "tortoise") return { ...d, y, roam, size: d.size * z, top: d.top * z };
+    return { ...d, ...beast(kind, d.size * z, d.waterX, d.y, breed, this.puppet), y, roam };
   }
+  /** Her place among those who live here, in the order they moved in. */
+  private get lane() {
+    const { id, mates } = this.pet;
+    return mates.reduce((n, m) => n + (m.id < id ? 1 : 0), 0);
+  }
+  /** Where she belongs when nothing is going on. */
+  private get spot() {
+    const n = 1 + this.pet.mates.length;
+    return n < 2 ? 0 : C.place(this.lane, n, this.den.roam);
+  }
+
+  /* ---------- several of them ---------- */
+
+  private trade(i: number) {
+    const me = this as unknown as Record<string, unknown>;
+    const b = this.buds[i]! as Record<string, unknown>;
+    for (const k of BODY) [me[k], b[k]] = [b[k], me[k]];
+  }
+  /** Runs something for one of the others, as if she were the one looked after. */
+  private with(i: number, f: () => void) {
+    if (i < 0 || this.guest) return f();
+    const { mode, game, cups, lesson } = this;
+    this.aside = mode !== "home";
+    this.mode = "home";
+    this.game = this.cups = this.lesson = null;
+    this.trade(i);
+    S.swap(this.pet, i);
+    this.guest = true;
+    f();
+    this.guest = false;
+    S.swap(this.pet, i);
+    this.trade(i);
+    Object.assign(this, { mode, game, cups, lesson, aside: false });
+  }
+  private all(f: (i: number) => void) {
+    f(-1);
+    this.others(f);
+  }
+  private others(f: (i: number) => void) {
+    this.buds.forEach((_, i) => this.with(i, () => f(i)));
+  }
+  /** For one of them, by her number, wherever she stands by then. */
+  private as(id: number, f: () => void) {
+    if (this.pet.id === id) f();
+    else {
+      const i = this.pet.mates.findIndex((m) => m.id === id);
+      if (i >= 0) this.with(i, f);
+    }
+  }
+  private later(t: number, id: number, run: () => void) {
+    this.plan.push({ t, id, run });
+  }
+  /** Another one is looked after from now on. */
+  choose_(id: number) {
+    const i = this.pet.mates.findIndex((m) => m.id === id);
+    if (i < 0 || this.mode !== "home" || S.newcomer(this.pet)) return;
+    this.trade(i);
+    S.swap(this.pet, i);
+    this.emit();
+  }
+  /** Someone new stands in the kitchen, to be looked at first. She lives here only once she's welcomed. */
+  tryFriend() {
+    const p = this.pet;
+    if (this.mode !== "home" || S.newcomer(p) || p.asleep) return;
+    const { coats } = breedOf(p.kind, p.breed);
+    const worn = S.everyone(p).map((m) => m.colour);
+    const colour = (coats.find((c) => !worn.includes(c.id)) ?? coats[0]!).id;
+    const { food, water } = p;
+    if (!S.befriend(p, { name: this.sp.name, colour, style: { ...PLAIN, size: p.style.size } })) return;
+    Object.assign(p, { food, water });
+    const it = p.mates.at(-1)!;
+    it.trial = true;
+    const taken = S.everyone(p).map((m) => m.name);
+    for (let i = 2; taken.includes(it.name); i++) it.name = `${this.sp.name.slice(0, 9)} ${i}`;
+    this.roomKey = "";
+    this.reset();
+    this.audio.wake();
+    this.audio.chirp();
+    this.as(it.id, () => this.play("look", 1.6));
+    this.emit();
+  }
+  dressFriend(look: { colour?: string; style?: Partial<Style> }) {
+    const it = S.newcomer(this.pet);
+    if (!it) return;
+    if (look.colour) it.colour = look.colour;
+    if (look.style) it.style = { ...it.style, ...look.style };
+    this.audio.tap();
+    this.emit();
+  }
+  /** Not this time. */
+  sendBack() {
+    const i = this.pet.mates.findIndex((m) => m.trial);
+    if (i < 0) return;
+    this.pet.mates.splice(i, 1);
+    this.buds.splice(i, 1);
+    this.roomKey = "";
+    this.reset();
+    this.emit();
+  }
+  welcome(name: string) {
+    const it = S.newcomer(this.pet);
+    if (!it) return;
+    this.sendBack();
+    this.befriend({ name, colour: it.colour, style: it.style });
+  }
+  /** One more of the same moves in. */
+  befriend(o: { name: string; colour: string; style: Style }) {
+    const name = o.name.trim().slice(0, 12) || this.sp.name;
+    if (!S.befriend(this.pet, { ...o, name })) return false;
+    this.roomKey = "";
+    this.reset();
+    this.all(() => this.play("happy", 1.4));
+    this.audio.warble();
+    this.hearts(5);
+    this.playIn = 5;
+    S.save(this.pet);
+    this.say(`${name} has moved in!`, 4);
+    return true;
+  }
+  /** Everyone in her own place, with a body for each. */
+  private settle() {
+    const n = this.pet.mates.length;
+    while (this.buds.length < n) this.buds.push(body());
+    if (this.buds.length !== n) this.buds.length = n;
+    this.fit();
+    this.plan = [];
+    this.all(() => {
+      this.at = { x: this.spot, y: this.rest_() };
+      this.hop = null;
+      this.act = { name: "none", t: 0, len: 0 };
+    });
+  }
+  /** The others go to the sides while she has the floor. */
+  private makeRoom() {
+    this.plan = [];
+    const { kind, mates } = this.pet;
+    this.others((i) => {
+      const side = i === 0 ? (this.at.x < 0 ? -1 : 1) : this.buds[0]!.at.x < 0 ? 1 : -1;
+      if (mates.length > 1 || i === 0) this.go(side * (bird(kind) ? K.dishAt(this.pet) : kind === "fish" ? 96 : 122), this.rest_() + (kind === "fish" ? -30 : 0), bird(kind));
+      this.idleIn = 4;
+    });
+  }
+
+  /** Forward to the big bowls, for one who lives a little further back. */
+  private get front() {
+    return this.pet.kind === "fish" ? 0 : H.DENS[this.pet.kind].y - this.den.y;
+  }
+
+  private stepPlan(dt: number) {
+    const p = this.pet;
+    if (!p.mates.length || p.asleep || !p.alive || this.mode !== "home") {
+      this.plan = [];
+      return;
+    }
+    const now = this.plan.filter((b) => (b.t -= dt) <= 0);
+    if (now.length) {
+      this.plan = this.plan.filter((b) => b.t > 0);
+      for (const b of now) this.as(b.id, b.run);
+    }
+    if (this.plan.length || this.down || this.hazard || (this.playIn -= dt) > 0) return;
+    let calm = true;
+    this.all(() => {
+      if (this.hop || this.act.t < this.act.len || this.pet.ill || this.pet.health < 25 || this.pet_ > 0.1) calm = false;
+    });
+    if (!calm || p.food < 12 || p.water < 12) return;
+    this.playIn = 9 + Math.random() * 8;
+    this.meet();
+  }
+  /** Two of them, or all three, do something together. */
+  private meet() {
+    const p = this.pet;
+    const who: { id: number; x: number; name: string }[] = [];
+    this.all(() => who.push({ id: this.pet.id, x: this.at.x, name: this.pet.name }));
+    who.sort((a, b) => a.x - b.x);
+    // On a perch only neighbours can meet.
+    const first = who.length > 2 ? Math.floor(Math.random() * 2) : 0;
+    const two = [who[first]!, who[first + 1]!];
+    if (Math.random() < 0.5) two.reverse();
+    const third = who.find((w) => !two.includes(w));
+    const cast = [...two, ...(third ? [third] : [])];
+    const { size, roam } = this.den;
+    const nose = bird(p.kind) ? 58 * size : p.kind === "fish" ? 44 * size : p.kind === "tortoise" ? 80 * size : Math.abs(this.den.eatX - this.den.foodX) * 0.9;
+    const beats = C.together(p.kind, { a: two[0]!.x, b: two[1]!.x, c: third?.x, nose, reach: roam, walk: (d) => this.pace(d) }, Math.random);
+    for (const b of beats)
+      this.later(b.t, cast[b.who]!.id, () => {
+        if (b.go !== undefined) this.go(b.go, b.y ?? this.rest_(), false, undefined, b.fast);
+        if (b.face) this.dir = b.face;
+        if (b.act) this.play(...b.act);
+        if (b.hearts) this.hearts(b.hearts);
+        this.idleIn = 2 + Math.random() * 2;
+      });
+    if (C.glad(p.kind)) for (const w of cast) this.later(beats.at(-1)!.t, w.id, () => S.amuse(this.pet, 6));
+    if (!this.toast && !this.tip && this.met < 2) {
+      this.met += 1;
+      const names = third && (p.kind === "guinea" || p.kind === "fish") ? `${two[0]!.name}, ${two[1]!.name} and ${third.name}` : `${two[0]!.name} and ${two[1]!.name}`;
+      this.say(`${names} ${C.TOGETHER[p.kind]}`, 4);
+    }
+  }
+  private met = 0;
   private get sp() {
     return SPECIES[this.pet.kind];
   }
   private rest_() {
-    return this.pet.kind === "fish" && this.pet.asleep ? 54 : 0;
+    if (this.pet.kind !== "fish") return 0;
+    const y = this.pet.mates.length ? C.depth("fish", this.lane, 1 + this.pet.mates.length) : 0;
+    return this.pet.asleep ? 54 + y * 0.25 : y;
   }
 
   /* ---------- talking to React ---------- */
@@ -179,6 +404,10 @@ export class Stage {
   }
 
   emit() {
+    if (this.guest) {
+      this.emitIn = 0; // when it's the lead's turn again
+      return;
+    }
     this.snap = this.make();
     this.emitIn = 0.25;
     for (const f of this.subs) f();
@@ -245,6 +474,19 @@ export class Stage {
     S.save(p);
   }
 
+  /** How much of the kitchen is in view: a little more when several live here, so that a bigger cage fits. */
+  private fit() {
+    if (!this.w || !this.h) return;
+    const { kind, mates } = this.pet;
+    const wide = !mates.length || kind === "fish" ? 312 : bird(kind) ? K.halfOf(this.pet) * 2 + 14 : 324;
+    this.s = Math.min(this.w / wide, this.h / 395);
+    const extra = this.h / this.s - 395;
+    this.view = { w: this.w / this.s, top: -225 - extra * 0.62, bottom: 170 + extra * 0.38, counter: 60 };
+    this.roomKey = "";
+    this.artKey = "";
+    for (const b of this.buds) b.artKey = "";
+  }
+
   attach(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.g = canvas.getContext("2d");
@@ -256,11 +498,7 @@ export class Stage {
       this.h = r.height;
       canvas.width = Math.round(r.width * d);
       canvas.height = Math.round(r.height * d);
-      this.s = Math.min(r.width / 312, r.height / 395);
-      const extra = r.height / this.s - 395;
-      this.view = { w: r.width / this.s, top: -225 - extra * 0.62, bottom: 170 + extra * 0.38, counter: 60 };
-      this.roomKey = "";
-      this.artKey = "";
+      this.fit();
     };
     size();
     const ro = new ResizeObserver(size);
@@ -412,6 +650,21 @@ export class Stage {
   another() {
     if (this.pet.alive) return;
     this.pet = S.fresh(this.pet);
+    this.buds = [];
+    this.roomKey = "";
+    this.reset();
+    S.save(this.pet);
+    this.emit();
+  }
+
+  /** After a loss, when others still live here: back to them. */
+  goOn() {
+    const i = this.pet.mates.reduce((best, m, j, all) => (best < 0 || m.id < all[best]!.id ? j : best), -1);
+    if (this.pet.alive || i < 0) return;
+    const [b] = this.buds.splice(i, 1);
+    S.nextMate(this.pet);
+    Object.assign(this, b);
+    this.roomKey = "";
     this.reset();
     S.save(this.pet);
     this.emit();
@@ -419,9 +672,7 @@ export class Stage {
 
   private reset() {
     this.mode = "home";
-    this.at = { x: 0, y: this.rest_() };
-    this.hop = null;
-    this.act = { name: "none", t: 0, len: 0 };
+    this.settle();
     this.lesson = null;
     this.cups = null;
     this.game = null;
@@ -441,8 +692,10 @@ export class Stage {
     this.cups = null;
     this.game = null;
     this.act = { name: "none", t: 0, len: 0 };
-    if (this.at.y !== this.rest_()) this.go(0, this.rest_(), bird(this.pet.kind));
+    if (this.at.y !== this.rest_() || (this.buds.length && bird(this.pet.kind))) this.go(this.spot, this.rest_(), bird(this.pet.kind));
+    this.others(() => bird(this.pet.kind) && this.go(this.spot, 0, true));
     this.idleIn = 1.5;
+    this.playIn = Math.max(this.playIn, 5);
     S.save(this.pet);
     this.emit();
   }
@@ -465,10 +718,11 @@ export class Stage {
       this.foodTint = f.tint;
       const fish = p.kind === "fish";
       if (fish) this.crumbs = 5;
-      this.go(this.den.eatX, fish ? H.surface(p) + 34 : 0, false, () => {
+      this.go(this.den.eatX, fish ? H.surface(p) + 34 : this.front, false, () => {
         this.dir = -1;
         this.play("eat", 3.2);
       });
+      if (!f.bad) this.meal("eat", 3.2);
       if (f.bad) this.audio.bad();
       if (f.id === this.sp.treat) this.hearts(5);
     }
@@ -476,6 +730,23 @@ export class Stage {
     if (f.bad) this.learn("health");
     else if (p.food !== before) this.learn("food");
     S.save(p);
+  }
+
+  /** The others eat or drink too, each from a bowl of her own. */
+  private meal(act: "eat" | "drink", secs: number) {
+    this.plan = [];
+    const p = this.pet;
+    const fish = p.kind === "fish";
+    const side = act === "eat" ? -1 : 1;
+    const n = p.mates.length;
+    this.others((i) => {
+      const { roam } = this.den;
+      const x = fish ? this.den.eatX + (i ? 78 : 42) : bird(p.kind) ? -side * roam * (n < 2 ? 0.42 : i ? 0.98 : 0.3) : -side * roam * (n < 2 ? 0.75 : i ? 1.05 : 0.45);
+      this.go(x, fish ? H.surface(p) + 40 : 0, false, () => {
+        this.dir = side;
+        this.play(act, secs + 0.4 * i);
+      });
+    });
   }
 
   startWater() {
@@ -511,7 +782,7 @@ export class Stage {
     if (id === "out" && (kind === "pony" || kind === "tortoise") && S.isNight(this.pet)) return this.say(TOO_DARK);
     const env: Env = {
       kind,
-      size: this.den.size,
+      size: this.den.size / C.shrink(kind, 1 + this.pet.mates.length),
       toys: this.pet.owned,
       rnd: Math.random,
       sfx: (s) => this.audio[s](),
@@ -523,6 +794,7 @@ export class Stage {
         g.restore();
       },
     };
+    this.makeRoom();
     const run: Play = id === "out" ? new Outing(env, this.hooks()) : id === "flight" ? new Flight(env) : id === "fetch" ? new Fetch(env) : id === "run" ? new Runner(env) : id === "wand" ? new Wand(env, this.den.y) : id === "pop" ? new Pop(env) : id === "wheel" ? new Wheel(env) : id === "trail" ? new Trail(env) : id === "copy" ? new Copycat(env) : new Rings(env);
     this.hop = null;
     this.act = { name: "none", t: 0, len: 0 };
@@ -595,6 +867,7 @@ export class Stage {
 
   private startBall() {
     if (this.wont(true)) return;
+    this.makeRoom();
     this.mode = "ball";
     this.ball = { x: 60, vx: -60, r: 0, hits: 0 };
     const walk = walks(this.pet.kind);
@@ -604,6 +877,7 @@ export class Stage {
 
   private startCups() {
     if (this.wont(false)) return;
+    this.makeRoom();
     this.mode = "cups";
     this.go(0, 0, false);
     this.cups = { x: [-88, 0, 88], treat: Math.floor(Math.random() * 3), round: 1, state: "show", t: 0, swaps: 0, a: 0, b: 1, won: 0, chosen: -1 };
@@ -613,6 +887,7 @@ export class Stage {
   teach(id: string) {
     if (this.wont(true)) return;
     const trick = this.sp.tricks.find((t) => t.id === id)!;
+    this.makeRoom();
     this.mode = "lesson";
     this.lesson = { trick, shown: 0, hits: 0, judged: false, done: false, gained: false, gap: 0 };
     this.go(bird(this.pet.kind) && id !== "bell" ? -14 : 0, 0, false, () => {
@@ -649,6 +924,7 @@ export class Stage {
       this.say("Not this time. More practice will help.");
       return;
     }
+    this.makeRoom();
     const long = this.sp.tricks.find((t) => t.id === id)!.secs;
     this.go(bird(p.kind) && id !== "bell" ? -14 : 0, 0, false, () => {
       if (id !== "turn") this.dir = 1;
@@ -749,8 +1025,9 @@ export class Stage {
     const d = this.den;
     const y0 = d.y + this.at.y;
     if (bird(this.pet.kind)) return Math.abs(x - this.at.x) < 52 * d.size && y > y0 - 178 * d.size && y < y0 + 14;
-    if (this.pet.kind === "fish") return Math.abs(x - this.at.x) < 62 && Math.abs(y - y0) < 44;
-    return Math.abs(x - this.at.x) < 78 && y > y0 - d.top - 12 && y < y0 + 12;
+    const z = C.shrink(this.pet.kind, 1 + this.pet.mates.length);
+    if (this.pet.kind === "fish") return Math.abs(x - this.at.x) < 62 * z && Math.abs(y - y0) < 44 * z;
+    return Math.abs(x - this.at.x) < 78 * z && y > y0 - d.top - 12 && y < y0 + 12;
   }
 
   private pressed(x: number, y: number) {
@@ -771,6 +1048,13 @@ export class Stage {
     }
     if (this.mode === "cups") this.pick(x, y);
     if (this.mode === "lesson") this.click();
+    // A finger on one of the others: she's the one looked after now.
+    if (this.mode === "home" && this.buds.length) {
+      const hit: { id: number; y: number }[] = [];
+      this.all(() => this.onPet(x, y) && hit.push({ id: this.pet.id, y: this.den.y + Math.min(0, -Math.abs(x - this.at.x)) * 0.5 }));
+      hit.sort((a, b) => b.y - a.y);
+      if (hit.length && hit[0]!.id !== p.id) this.choose_(hit[0]!.id);
+    }
   }
 
   private dragged(x: number, y: number, d: number) {
@@ -886,10 +1170,12 @@ export class Stage {
     this.home();
     if (this.pet.kind === "fish") this.play("happy", 1.6);
     else
-      this.go(-this.den.eatX, 0, false, () => {
+      this.go(-this.den.eatX, this.front, false, () => {
         this.dir = 1;
         this.play("drink", 3);
       });
+    if (this.pet.kind === "fish") this.others(() => this.play("happy", 1.6));
+    else this.meal("drink", 3);
     this.say(perfect ? this.sp.water.good : level > 1 ? "Oops, a bit of a flood. She has fresh water." : level < 0.68 ? "That's only a little water." : "Fresh water. Nearly spilled!");
     this.learn("water");
   }
@@ -941,7 +1227,7 @@ export class Stage {
     this.act = { name, t: 0, len };
   }
 
-  private go(x: number, y: number, fly: boolean, then?: () => void) {
+  private go(x: number, y: number, fly: boolean, then?: () => void, fast = 1) {
     const d = Math.hypot(x - this.at.x, y - this.at.y);
     if (d < 4) {
       this.hop = null;
@@ -951,7 +1237,7 @@ export class Stage {
     if (Math.abs(x - this.at.x) > 3) this.dir = Math.sign(x - this.at.x);
     this.act = { name: "none", t: 0, len: 0 };
     if (fly) this.audio.flap();
-    this.hop = { x0: this.at.x, y0: this.at.y, x1: x, y1: y, t: 0, len: fly ? 0.75 : this.pace(d), fly, then };
+    this.hop = { x0: this.at.x, y0: this.at.y, x1: x, y1: y, t: 0, len: fly ? 0.75 : this.pace(d) / fast, fly, then };
   }
 
   /** How long she takes to get somewhere: a tortoise ambles, a budgie hops. */
@@ -979,13 +1265,15 @@ export class Stage {
     this.t += dt;
     const p = this.pet;
     const alive = p.alive;
-    const had = p.ill;
+    const lead = p.id;
+    const sick = S.everyone(p).filter((m) => m.ill).map((m) => m.id);
     if (p.adopted && alive) {
       const fast = p.asleep && !p.lights ? 14 : 1;
       const slept = p.asleep;
       // Looking after her stops the clock: it shouldn't run while the tap does.
-      const busy = this.mode === "water" || this.mode === "clean";
+      const busy = this.mode === "water" || this.mode === "clean" || !!S.newcomer(p);
       S.live(p, busy ? 0 : (dt * fast) / S.DAY);
+      if (p.id !== lead) this.trade(p.mates.findIndex((m) => m.id === lead));
       if (!p.alive) {
         this.reset();
         this.toast = "";
@@ -995,12 +1283,13 @@ export class Stage {
         this.emit();
       } else if (slept && !p.asleep) {
         this.audio.warble(12);
-        this.play("sing", 2.2);
+        this.all(() => this.play("sing", 2.2));
         this.say(`Good morning! It's day ${Math.floor(p.age) + 1} with ${p.name}.`, 4);
       } else if (!slept && p.asleep) this.reset();
-      if (!had && p.ill) {
+      const poorly = p.alive && S.everyone(p).find((m) => m.ill && !sick.includes(m.id));
+      if (poorly) {
         this.audio.squawk();
-        this.say(`${p.name} isn't well. Open Check-up.`, 6);
+        this.say(`${poorly.name} isn't well. Open Check-up.`, 6);
         if (this.mode !== "water" && this.mode !== "clean") this.home();
       }
       this.danger(dt);
@@ -1024,8 +1313,13 @@ export class Stage {
         this.emit();
       }
     }
-    this.behave(dt);
-    this.pose_(dt);
+    this.stepPlan(dt);
+    this.all(() => {
+      this.behave(dt);
+      this.pose_(dt);
+      this.pet_ = Math.max(0, this.pet_ - dt * 0.7);
+      this.strokes.step(dt);
+    });
     for (const b of this.bits) {
       b.t += dt;
       if (b.t < 0) continue;
@@ -1038,8 +1332,6 @@ export class Stage {
     this.bell = Math.max(0, this.bell - dt * 0.6);
     this.crumbs = Math.max(0, this.crumbs - dt);
     this.lid += ((this.act.name === "jump" && this.act.t < this.act.len ? 1 : 0) - this.lid) * Math.min(1, dt * 9);
-    this.pet_ = Math.max(0, this.pet_ - dt * 0.7);
-    this.strokes.step(dt);
     this.night += ((p.lights ? (S.isNight(p) ? 0.32 : 0) : 1) - this.night) * Math.min(1, dt * 2.5);
     this.open += ((this.hazard?.id === "window" ? 1 : 0) - this.open) * Math.min(1, dt * 3);
     if ((this.emitIn -= dt) <= 0) this.emit();
@@ -1219,7 +1511,7 @@ export class Stage {
       const every = (n: number) => Math.floor(was / n) !== Math.floor(a.t / n);
       if (a.name === "eat" && every(0.42)) {
         this.audio.crunch();
-        for (let i = 0; i < 3; i++) this.bits.push({ x: this.den.foodX, y: this.pet.kind === "fish" ? H.surface(p) + 10 : this.den.y, vx: Math.random() * 60 - 30, vy: -50 - Math.random() * 40, t: 0, life: 0.6, kind: "husk" });
+        for (let i = 0; i < 3; i++) this.bits.push({ x: this.guest && p.kind !== "fish" ? this.bowl : this.den.foodX, y: this.pet.kind === "fish" ? H.surface(p) + 10 : this.den.y, vx: Math.random() * 60 - 30, vy: -50 - Math.random() * 40, t: 0, life: 0.6, kind: "husk" });
       }
       if (a.name === "jump" && ((was < a.len * 0.32 && a.t >= a.len * 0.32) || (was < a.len * 0.86 && a.t >= a.len * 0.86))) {
         this.audio.splash();
@@ -1243,8 +1535,14 @@ export class Stage {
     }
     if (this.mode !== "home" || (this.idleIn -= dt) > 0) return;
     this.idleIn = 1.8 + Math.random() * 3.2;
+    if (this.guest && this.aside) {
+      // The others watch.
+      this.dir = this.at.x > 0 ? -1 : 1;
+      return this.play(Math.random() < 0.7 ? "look" : "groom", 1.8);
+    }
+    if (this.buds.length) this.idleIn += 1;
     if (p.ill || p.health < 25) {
-      if (this.at.x !== 0 || this.at.y !== this.rest_()) this.go(0, this.rest_(), false);
+      if (this.at.x !== this.spot || this.at.y !== this.rest_()) this.go(this.spot, this.rest_(), false);
       else if (Math.random() < 0.3) this.audio.sad();
       return;
     }
@@ -1252,7 +1550,7 @@ export class Stage {
     if (!bird(p.kind)) return this.idle(r);
     if (r < 0.24) this.play("groom", 2.2);
     else if (r < 0.36) this.play("scratch", 1.2);
-    else if (r < 0.56) this.go(Math.round(Math.random() * 100 - 50), 0, false);
+    else if (r < 0.56) this.go(this.buds.length ? this.stroll() : Math.round(Math.random() * 100 - 50), 0, false);
     else if (r < 0.7) {
       this.play("sing", 1.8);
       if (p.fun > 35) this.audio.warble();
@@ -1263,13 +1561,25 @@ export class Stage {
     else this.dir *= -1;
   }
 
+  private stroll() {
+    const { size, roam } = this.den;
+    const { kind } = this.pet;
+    if (this.plan.length) return this.at.x; // two of them are busy with each other
+    return C.stroll(kind, this.at.x, this.buds.map((b) => b.hop?.x1 ?? b.at.x), roam, (bird(kind) ? 92 : kind === "fish" ? 90 : 130) * size, Math.random);
+  }
+  /** Where the bowl of one of the others stands: as far in front of her as the big one is when she eats there. */
+  private get bowl() {
+    const { eatX, foodX } = this.den;
+    return this.at.x + this.dir * Math.abs(foodX - eatX);
+  }
+
   private idle(r: number) {
     const p = this.pet;
     const { roam } = this.den;
     if (p.kind === "fish") {
       if (r < 0.74) {
         this.idleIn = 0.6 + Math.random() * 1.8;
-        this.go(Math.round((Math.random() - 0.5) * 2 * roam), Math.round(-50 + Math.random() * 100), false);
+        this.go(this.buds.length ? this.stroll() : Math.round((Math.random() - 0.5) * 2 * roam), Math.round(-50 + Math.random() * 100), false);
       } else if (r < 0.88) this.go(this.at.x, 6, false, () => this.play("groom", 2.6));
       else this.play("look", 1.6);
       return;
@@ -1277,11 +1587,11 @@ export class Stage {
     const known = this.sp.tricks.filter((t) => (p.tricks[t.id] ?? 0) >= 2);
     if (r < 0.2) this.play("groom", 2.4);
     else if (r < 0.3) this.play("scratch", 1.3);
-    else if (r < 0.6) this.go(Math.round((Math.random() - 0.5) * 2 * roam), 0, false);
+    else if (r < 0.6) this.go(this.buds.length ? this.stroll() : Math.round((Math.random() - 0.5) * 2 * roam), 0, false);
     else if (r < 0.66 && known.length) {
       // Showing off, hoping for a treat.
       const t = known[Math.floor(Math.random() * known.length)]!;
-      this.go(0, 0, false, () => this.play(t.id, t.secs));
+      this.go(this.buds.length ? this.at.x : 0, 0, false, () => this.play(t.id, t.secs));
     } else if (r < 0.72 && CALLS[p.kind]) this.play("speak", 1.1);
     else if (r < 0.92) this.play("look", 1.8);
     else this.dir *= -1;
@@ -1324,6 +1634,20 @@ export class Stage {
       q.lean = -0.08;
       q.fluff = 0.35;
       q.eye = 0.55;
+    } else if (act === "preen") {
+      // Nibbling at a friend's head and neck.
+      q.lean = 0.22;
+      q.head = 0.16 + Math.sin(a.t * 9) * 0.05;
+      q.hx = 7 + Math.sin(a.t * 13) * 2;
+      q.hy = 4 + Math.sin(a.t * 5) * 3;
+      q.beak = 0.12 + Math.abs(Math.sin(a.t * 13)) * 0.2;
+      q.eye = 0.7;
+    } else if (act === "enjoy") {
+      q.head = 0.42;
+      q.hx = -2;
+      q.hy = 9;
+      q.fluff = 0.75;
+      q.eye = 0.25;
     } else if (act === "scratch") {
       q.foot = 0.75;
       q.head = 0.45 + Math.sin(a.t * 34) * 0.06;
@@ -1546,15 +1870,7 @@ export class Stage {
       K.drawSink(g, this.w, this.h, this.pour.level, this.pour.old, this.pour.on, this.t);
       return;
     }
-    const young = S.isYoung(p);
-    const ak = `${p.kind}${p.breed}${p.colour}${Object.values(p.style)}${young}${this.w}x${this.h}`;
-    if (ak !== this.artKey) {
-      this.artKey = ak;
-      const res = Math.min(5, this.s * d * 1.1 * Math.max(1, this.den.size));
-      const dress: Dress = { breed: p.breed, colour: p.colour, mark: p.style.mark, eye: eyeTint(p.kind, p.style.eyes), wear: wearTint(p.style.wear) || undefined };
-      this.puppet.want(p.kind, dress, young, `${p.kind}${p.breed}${p.colour}${Object.values(p.style)}${young}`);
-      this.art = p.kind === "budgie" ? paintBird(dress, young, res) : p.kind === "fish" ? paintFish(dress, young, res) : p.kind === "parrot" ? paintParrot(dress, young, res) : p.kind === "tortoise" ? paintTortoise(dress, young, res) : paintBeast(g, p.kind, dress, young, res);
-    }
+    this.all(() => this.paintArt(g, d));
     if (this.game?.run.draw) {
       g.lineCap = "round";
       g.lineJoin = "round";
@@ -1622,22 +1938,13 @@ export class Stage {
         g.fillRect(0, yy + 1.5, v.w / 2, 2);
       }
       run?.back?.(g, this.t);
-      const ring = this.extra.prop === "hoop";
-      if (ring) H.drawRingBack(g, 0, den.y, 46);
-      this.zoom += (this.extra.zoom - this.zoom) * 0.2;
-      const size = (run?.size ?? den.size) * this.zoom;
-      g.save();
-      g.translate(this.at.x, den.y + this.at.y);
-      g.scale(size, size);
-      this.paintPet(g, this.pose);
-      if (this.mode === "clean")
-        for (const m of this.stuck) {
-          const on = this.puppet.spot(m.dot);
-          if (on) [m.x, m.y] = [this.at.x + on[0] * size, den.y + this.at.y + on[1] * size];
-        }
-      if (this.extra.prop === "seed") drawThing(g, "sunflower", 26 * Math.sign(this.pose.face), -44, 0.62, 0.5);
-      g.restore();
-      if (ring) H.drawRingFront(g, 0, den.y, 46);
+      // Those further back first.
+      const row: { i: number; y: number }[] = [];
+      const alone = this.mode === "clean" && H.onHer(p.kind);
+      if (!alone) this.others((i) => row.push({ i, y: this.den.y + (p.kind === "fish" ? 0 : this.at.y) + (bird(p.kind) ? this.at.x * 0.01 : 0) }));
+      row.push({ i: -1, y: den.y + (p.kind === "fish" ? 0 : this.at.y) + (this.mode === "home" ? 0 : 20) });
+      row.sort((a, b) => a.y - b.y);
+      for (const { i } of row) this.with(i, () => this.drawHer(g));
     } else this.drawFarewell(g);
     H.drawFront(g, p, this.t, bad, this.lid);
     if (over)
@@ -1682,6 +1989,51 @@ export class Stage {
       g.setTransform(d, 0, 0, d, 0, 0);
       g.fillStyle = `rgba(110,108,112,${(smoke - 0.6) * 0.5})`;
       g.fillRect(0, 0, this.w, this.h);
+    }
+  }
+
+  private drawHer(g: Ctx) {
+    const { den } = this;
+    const { kind } = this.pet;
+    const run = this.game?.run;
+    const ring = this.extra.prop === "hoop";
+    if (ring) H.drawRingBack(g, this.at.x, den.y, 46);
+    this.zoom += (this.extra.zoom - this.zoom) * 0.2;
+    const size = (run?.size ?? den.size) * this.zoom;
+    const { act } = this;
+    // The others have small bowls of their own, put down for the meal.
+    if (this.guest && kind !== "fish" && (act.name === "eat" || act.name === "drink") && act.t < act.len) {
+      g.save();
+      g.globalAlpha = Math.min(1, act.t * 5, (act.len - act.t) * 5);
+      const eats = act.name === "eat";
+      K.dish(g, this.bowl, eats ? 70 : 80, !eats, eats ? this.foodTint : "", 0, bird(kind) ? 8 : den.y + (kind === "tortoise" ? 14 : 14), bird(kind) ? 0.8 : 0.86);
+      g.restore();
+    }
+    g.save();
+    g.translate(this.at.x, den.y + this.at.y);
+    g.scale(size, size);
+    this.paintPet(g, this.pose);
+    if (this.mode === "clean")
+      for (const m of this.stuck) {
+        const on = this.puppet.spot(m.dot);
+        if (on) [m.x, m.y] = [this.at.x + on[0] * size, den.y + this.at.y + on[1] * size];
+      }
+    if (this.extra.prop === "seed") drawThing(g, "sunflower", 26 * Math.sign(this.pose.face), -44, 0.62, 0.5);
+    g.restore();
+    if (ring) H.drawRingFront(g, this.at.x, den.y, 46);
+  }
+
+  /** Her looks, painted again when they change. */
+  private paintArt(g: Ctx, d: number) {
+    const p = this.pet;
+    const young = S.isYoung(p);
+    const ak = `${p.kind}${p.breed}${p.colour}${Object.values(p.style)}${young}${this.w}x${this.h}`;
+    if (ak !== this.artKey) {
+      this.artKey = ak;
+      const res = Math.min(5, this.s * d * 1.1 * Math.max(1, this.den.size));
+      const dress: Dress = { breed: p.breed, colour: p.colour, mark: p.style.mark, eye: eyeTint(p.kind, p.style.eyes), wear: wearTint(p.style.wear) || undefined };
+      this.puppet.want(p.kind, dress, young, `${p.kind}${p.breed}${p.colour}${Object.values(p.style)}${young}`);
+      this.art = p.kind === "budgie" ? paintBird(dress, young, res) : p.kind === "fish" ? paintFish(dress, young, res) : p.kind === "parrot" ? paintParrot(dress, young, res) : p.kind === "tortoise" ? paintTortoise(dress, young, res) : paintBeast(g, p.kind, dress, young, res);
     }
   }
 
