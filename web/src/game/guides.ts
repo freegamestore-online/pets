@@ -1,5 +1,8 @@
 /**
- * How to look after the real animal, in words for children.
+ * How to look after the real animal, in short, easy words for children: one idea to a sentence.
+ * Every line here is also read aloud. Its recording is found by its words (see voice.ts), so after a change
+ * run scripts/say-it.py, which works out how the new line is spoken. Lines never say "she" or "he", so that
+ * one recording fits every pet.
  * Checked in December 2026 against PDSA, RSPCA, Blue Cross, Cats Protection, Wood Green, World Horse Welfare,
  * SPCA New Zealand, RSPCA Australia and the Royal Veterinary College. See SOURCES.
  */
@@ -14,115 +17,135 @@ export const TOPICS: { id: Topic; label: string }[] = [
   { id: "play", label: "Play" },
   { id: "health", label: "Health" },
 ];
-export type Guide = Record<Topic, string[]> & { never: string; vet: string };
+export type Guide = Record<Topic, string[]> & { never: string[]; vet: string };
 
 export const GUIDES: Record<Kind, Guide> = {
   dog: {
-    food: ["Dogs eat complete dog food, split into two meals a day.", "Treats are only a tiny part of what she eats.", "Let her rest between a meal and a run."],
-    water: ["Fill her bowl with fresh water every day.", "Take water with you on long walks."],
-    home: ["She needs a soft bed in a quiet, warm place.", "Don't leave a dog alone for more than four hours.", "Keep the bin shut and people's food out of reach."],
-    clean: ["Brush her coat every week. Curly and long coats need it more.", "Wash and dry muddy paws after a walk.", "Always pick up her poo, then wash your hands."],
-    play: ["Dogs need a walk every single day.", "Teach her with treats and kind words. Never shout.", "Playing fetch is good exercise for her."],
-    health: ["She sees a vet for a check-up, even when she's well.", "A quiet dog who won't eat may be ill."],
-    never: "Chocolate, grapes, raisins, onions, garlic, macadamia nuts, sugar-free gum and cooked bones can make a dog very ill.",
-    vet: "She won't eat, is very tired, or has eaten something bad.",
+    food: ["Give your dog dog food, two times a day.", "Treats are nice, but only a few.", "After a meal, your dog needs a rest. Run and play later."],
+    water: ["Give fresh water every day.", "Going on a long walk? Take water for your dog too."],
+    home: ["Dogs need a soft bed in a warm, quiet place.", "Dogs get lonely. Never leave one alone for more than four hours.", "Keep the bin shut. Keep your own food out of reach."],
+    clean: ["Brush your dog every week. Curly or long hair needs more brushing.", "Muddy paws? Wash them and dry them.", "Always pick up the poo. Then wash your hands."],
+    play: ["Dogs need a walk every day.", "Teach your dog with treats and kind words. Never shout.", "Throw a ball. Fetch is great exercise."],
+    health: ["A dog who is very quiet and won't eat may be ill.", "Dogs visit the vet for a check-up, even when they feel well."],
+    never: ["Never give a dog chocolate, grapes, raisins, onions or garlic.", "Never give a dog macadamia nuts, sugar-free gum or cooked bones."],
+    vet: "Your dog won't eat, is very tired, or ate something bad? Tell a grown-up and call a vet.",
   },
   cat: {
-    food: ["Cats need meat, so give her complete cat food.", "Cats like lots of small meals.", "Dog food isn't right for a cat."],
-    water: ["Put her water well away from her food. Cats like that.", "Give her water, never cow's milk. It upsets her tummy."],
-    home: ["She likes a high place to sit and a box to hide in.", "A scratching post keeps her claws healthy.", "Keep lilies out of the house. They're deadly to cats."],
-    clean: ["Scoop her litter tray every day.", "Brush long fur every day, and short fur every week.", "One cat needs two trays, in quiet places."],
-    play: ["Play for a few minutes, many times a day.", "Let her catch the toy sometimes, so she feels clever.", "If her tail swishes, give her a rest."],
-    health: ["A cat who hides away may be feeling ill.", "Never use dog flea medicine on a cat. It can kill her."],
-    never: "Lilies, onions, garlic and chocolate are poisonous to cats.",
-    vet: "She hides, stops eating, or has been near a lily.",
+    food: ["Cats need meat. Give your cat cat food.", "Cats like lots of small meals.", "Dog food is not right for a cat."],
+    water: ["Give fresh water every day. Put it far away from the food.", "Never give a cat cow's milk. It hurts a cat's tummy."],
+    home: ["Lilies can kill a cat. Never keep them in the house.", "Cats like a high place to sit and a box to hide in.", "Give your cat a scratching post. It keeps claws healthy."],
+    clean: ["Scoop the litter tray every day.", "Brush long fur every day. Brush short fur every week.", "One cat needs two litter trays, in quiet places."],
+    play: ["Play for a few minutes, many times a day.", "Let your cat catch the toy sometimes. That feels great!", "Is the tail swishing? Your cat wants a rest."],
+    health: ["A cat who hides a lot may be ill.", "Never use dog flea medicine on a cat. It can kill a cat."],
+    never: ["Never give a cat onions, garlic or chocolate.", "Lilies are poison for cats, even a tiny bit."],
+    vet: "Your cat hides, stops eating, or has been near a lily? Tell a grown-up and call a vet.",
   },
   rabbit: {
-    food: ["Most of what a rabbit eats is hay. She needs it all day.", "Give her a handful of safe leafy greens every day.", "Carrots are sweet, so they're only a treat.", "Feed plain pellets, not colourful muesli."],
-    water: ["Fresh, clean water every day, in a bowl or bottle.", "In winter, check that her water hasn't frozen."],
-    home: ["A hutch is not enough. She needs room to run, all day.", "Rabbits need a rabbit friend. They get lonely.", "Hide the cables. Rabbits chew everything."],
-    clean: ["Take out wet bedding and poo every day.", "Check that her bottom is clean, every day.", "Brush her gently, more often when she's losing fur."],
-    play: ["Give her tunnels to run in and boxes to hide in.", "Sit on the floor and let her come to you.", "When she jumps and twists in the air, she's happy."],
-    health: ["Chewing hay keeps her teeth short.", "A rabbit who stops eating needs a vet that same day."],
-    never: "Chocolate, raw potato, onion, garlic, avocado, rhubarb, iceberg lettuce, bread, bluebells, foxgloves and mown grass.",
-    vet: "She stops eating or pooing. That's an emergency.",
+    food: ["Rabbits eat hay all day long. It's their main food.", "Give a handful of safe green leaves every day.", "Carrots are sweet, so they're just a treat.", "Give plain pellets. Don't give colorful rabbit muesli."],
+    water: ["Give fresh, clean water every day.", "In winter, check that the water isn't frozen."],
+    home: ["A small hutch is not enough. Rabbits need room to run all day.", "Rabbits get lonely. They need a rabbit friend.", "Hide the cables. Rabbits chew everything."],
+    clean: ["Take out wet bedding and poo every day.", "Check every day that your rabbit's bottom is clean.", "Brush your rabbit gently. Brush more when fur is falling out."],
+    play: ["Rabbits love tunnels to run in and boxes to hide in.", "Sit on the floor. Let your rabbit come to you.", "A happy rabbit jumps and twists in the air."],
+    health: ["A rabbit who stops eating needs a vet that same day.", "Chewing hay stops a rabbit's teeth from growing too long."],
+    never: ["Never give a rabbit chocolate, bread, raw potato, onion, garlic, avocado, rhubarb or iceberg lettuce.", "Bluebells, foxgloves and grass from a lawn mower are bad for rabbits too."],
+    vet: "Your rabbit stops eating or stops pooing? Tell a grown-up and call a vet right away.",
   },
   hamster: {
-    food: ["One tablespoon of hamster food a day is enough.", "Scatter her food, so she can hunt for it.", "A treat should be no bigger than her ear, once or twice a week.", "She carries food in her cheeks to hide it."],
-    water: ["Change her water every day.", "Check that her bottle isn't blocked."],
-    home: ["She needs a big cage, one metre long.", "Make her bedding deep, so that she can dig tunnels.", "Hamsters live alone. Two will fight."],
-    clean: ["Take out the wet and dirty bits every day.", "When you change her bedding, keep a little of the old. It smells like home."],
-    play: ["Hamsters sleep in the day. Play in the evening.", "Her wheel must be solid and big, so her back stays straight.", "Scoop her up with two hands, low down, over something soft."],
-    health: ["A wet, dirty tail is serious. She needs a vet at once.", "Never use fluffy cotton bedding. It can tangle her legs."],
-    never: "Chocolate, onion, garlic, raw potato, tomato, rhubarb, apple pips, and oranges or lemons.",
-    vet: "Her tail is wet, or she's wobbly, thin or not eating.",
+    food: ["Give one big spoon of hamster food a day.", "Hide the food around the cage. Hamsters love to hunt for it.", "Treats must be tiny, as small as a hamster's ear.", "Give a treat only once or twice a week.", "Hamsters carry food in their cheeks. Then they hide it."],
+    water: ["Give fresh water every day.", "Check that the water bottle works."],
+    home: ["Hamsters need a big cage. One meter long is good.", "Make the bedding deep. Hamsters love to dig tunnels.", "Hamsters like to live alone. Two can fight."],
+    clean: ["Take out the wet and dirty bits every day.", "Changing the bedding? Keep a little of the old. It smells like home."],
+    play: ["Hamsters sleep in the day. Play in the evening.", "The wheel must be big and solid, so your hamster can run with a straight back.", "Use two hands to lift a hamster. Stay low, over something soft."],
+    health: ["A wet, dirty tail is very serious. Go to a vet right away.", "Never use fluffy cotton bedding. It can trap a hamster's legs."],
+    never: ["Never give a hamster chocolate, onion, garlic, raw potato, tomato or rhubarb.", "No apple pips, no oranges and no lemons."],
+    vet: "Your hamster has a wet tail, wobbles, gets thin or won't eat? Tell a grown-up and call a vet.",
   },
   guinea: {
-    food: ["She needs hay to nibble all day long.", "She can't make vitamin C, so give her a cup of fresh veg daily.", "One spoon of pellets a day is enough. No muesli.", "Fruit is sweet, so it's only a rare treat."],
-    water: ["Fresh water every day, in a bottle or a heavy bowl.", "Check that the bottle still drips."],
-    home: ["Guinea pigs need a guinea pig friend. Never keep just one.", "Give each one a house to hide in, and one spare.", "Keep her out of hot sun and cold draughts."],
-    clean: ["Change her bedding every two or three days.", "Brush her often if her hair is long.", "Take out wet bits every day."],
-    play: ["Hide her veg in tunnels, so she can go and find it.", "Hold her in your lap, with one hand under her bottom.", "When she's happy she hops in the air. It's called popcorning."],
-    health: ["Guinea pigs hide it when they're ill, so look closely every day.", "If she sits hunched and won't eat, she needs a vet quickly."],
-    never: "Potato, onion, garlic, mushrooms, avocado, rhubarb, tomato leaves, iceberg lettuce, apple pips and mown grass.",
-    vet: "She sits hunched, or she hasn't eaten.",
+    food: ["Guinea pigs eat hay all day long.", "Give a cup of fresh vegetables every day. They're full of vitamin C.", "Give one spoon of pellets a day. Don't give muesli.", "Fruit is sweet, so it's just a small treat."],
+    water: ["Give fresh water every day.", "Check that the water bottle still drips."],
+    home: ["Guinea pigs get lonely. Never keep just one.", "Give each guinea pig a little house to hide in. Then add one more.", "Keep them out of hot sun and cold wind."],
+    clean: ["Take out the wet bits every day.", "Change the bedding every two or three days.", "Long hair? Brush it often."],
+    play: ["Hide vegetables in tunnels. Guinea pigs love to find them.", "Hold a guinea pig on your lap. Keep one hand under the bottom.", "A happy guinea pig hops in the air. That's called popcorning!"],
+    health: ["Does your guinea pig sit hunched up and not eat? Go to a vet quickly.", "Guinea pigs hide it when they feel ill. Look closely every day."],
+    never: ["Never give a guinea pig potato, onion, garlic, mushrooms, avocado or rhubarb.", "No iceberg lettuce, tomato leaves, apple pips, or grass from a lawn mower."],
+    vet: "Your guinea pig sits hunched up or won't eat? Tell a grown-up and call a vet.",
   },
   fish: {
-    food: ["Feed her once a day, only what she eats in two minutes.", "Food that's left over makes the water dirty.", "Soft, cooked peas are a good treat."],
-    water: ["Change a little of the water every week, never all of it.", "Use water conditioner. Tap water can hurt her.", "Take out food she hasn't eaten."],
-    home: ["She needs a big tank, not a bowl.", "A filter keeps the water clean and full of air.", "Goldfish like company. Keep at least two.", "Keep the tank out of the sun."],
-    clean: ["Wipe the green off the glass.", "Ask a grown-up to clean the filter the way its booklet says."],
-    play: ["Give her plants and smooth stones to swim around.", "Goldfish can learn. She'll know who feeds her.", "Never tap the glass. It frightens her."],
-    health: ["Clamped fins, sinking or floating oddly are signs she's ill.", "If she's ill, test the water first."],
-    never: "Bread, biscuits and other people food.",
-    vet: "She floats on her side, sinks, or keeps her fins shut.",
+    food: ["Feed a goldfish once a day, just what it eats in two minutes.", "Too much food makes the water dirty.", "Soft, cooked peas are a good treat."],
+    water: ["Change a little of the water every week. Never change it all.", "Water from the tap can hurt fish. Ask a grown-up to add water conditioner.", "Take out food that nobody ate."],
+    home: ["Goldfish need a big tank, not a bowl.", "A filter keeps the water clean and full of air.", "Goldfish like friends. Keep two or more.", "Keep the tank out of the sun."],
+    clean: ["Wipe the green off the glass.", "Ask a grown-up to clean the filter. The filter's booklet shows how."],
+    play: ["Fish love plants and smooth stones to swim around.", "Goldfish are clever. They learn who feeds them.", "Never tap on the glass. It scares fish."],
+    health: ["Is your fish sinking, or floating in a funny way? It may be ill.", "A fish who keeps its fins shut may be ill.", "If a fish is ill, test the water first."],
+    never: ["Never give fish bread, biscuits or other people food."],
+    vet: "Your fish floats on its side, sinks, or keeps its fins shut? Tell a grown-up and call a vet.",
   },
   tortoise: {
-    food: ["Most of her food should be weeds, like dandelion and plantain.", "Fruit upsets her tummy.", "A little calcium powder keeps her shell strong.", "Only pick plants that nobody has sprayed."],
-    water: ["Give her fresh water every day.", "Twice a week she needs a shallow, warm bath. She drinks in it."],
-    home: ["She needs a warm lamp, and a cool end to walk to.", "A special UVB light keeps her shell and bones strong.", "Her lamps are off at night."],
-    clean: ["Clean up after her every day.", "Wash your hands each time you touch her. She can carry germs."],
-    play: ["She loves to walk, dig and look around.", "Hide weeds under stones, so she has to find them.", "Lift her as little as you can. She likes the ground."],
-    health: ["Some tortoises sleep all winter, and some don't. Ask a vet first.", "Take her to a vet every year for a check-up."],
-    never: "Foxgloves, sprayed plants, strawberry and other fruit, bread, and cat or dog food.",
-    vet: "She won't eat, her eyes are puffy, or her nose runs.",
+    food: ["Tortoises mostly eat weeds, like dandelions and plantain.", "Fruit hurts a tortoise's tummy.", "A little calcium powder keeps the shell strong.", "Only pick plants that nobody has sprayed."],
+    water: ["Give fresh water every day.", "Give your tortoise a warm, shallow bath two times a week."],
+    home: ["Tortoises need a warm lamp, and a cool place to walk to.", "They need a special UV light too. It keeps shell and bones strong.", "Turn the lamps off at night."],
+    clean: ["Clean up after your tortoise every day.", "Always wash your hands after you touch a tortoise. They can carry germs."],
+    play: ["Tortoises love to walk, dig and look around.", "Hide weeds under stones. Your tortoise will find them.", "Tortoises like the ground. Don't lift them up too often."],
+    health: ["Puffy eyes or a runny nose? Your tortoise may be ill.", "Some tortoises sleep all winter, and some don't. Ask a vet first.", "Go to the vet every year for a check-up."],
+    never: ["Never give a tortoise bread, cat food, dog food or any fruit, not even a strawberry.", "Foxgloves and sprayed plants are poison."],
+    vet: "Your tortoise won't eat, or has puffy eyes or a runny nose? Tell a grown-up and call a vet.",
   },
   budgie: {
-    food: ["Give her pellets, a little seed and fresh veg every day.", "Seed alone is too fatty for a budgie.", "Wash her fruit and veg first."],
-    water: ["Change her drinking water every day.", "She likes a shallow bath too."],
-    home: ["This kitchen is only pretend. A real bird should never live in a kitchen.", "Fumes from hot non-stick pans can kill a bird.", "Budgies need a budgie friend."],
-    clean: ["Clean her tray and dishes every day.", "Never use sprays or candles near a bird."],
-    play: ["Let her fly every day, in a room with the windows shut.", "Change her toys around, so she isn't bored.", "Talk to her softly. She's listening."],
-    health: ["A bird who sits fluffed up all day may be ill.", "Check her droppings. A change can mean she's ill."],
-    never: "Avocado, chocolate, apple pips, and drinks with caffeine or alcohol.",
-    vet: "She's fluffed up, sleepy, or breathing with her tail bobbing.",
+    food: ["Give your budgie pellets, a little seed and fresh vegetables every day.", "Only seed is too fatty for a budgie.", "Wash fruit and vegetables first."],
+    water: ["Change the drinking water every day.", "Budgies like a small bath too."],
+    home: ["This kitchen is just pretend. A real bird must never live in a kitchen.", "Smoke from a hot non-stick pan can kill a bird.", "Budgies get lonely. They need a budgie friend."],
+    clean: ["Clean the tray and the dishes every day.", "Never use sprays or candles near a bird."],
+    play: ["Let your budgie fly every day. Shut the windows first!", "Swap the toys around, so your budgie doesn't get bored.", "Talk softly. Your budgie is listening."],
+    health: ["A bird who sits all fluffed up for a long time may be ill.", "Look at the droppings. If they change, your bird may be ill."],
+    never: ["Never give a bird avocado, chocolate or apple pips.", "Never give a bird cola, coffee, tea or alcohol."],
+    vet: "Your budgie is fluffed up, sleepy, or bobs its tail with each breath? Tell a grown-up and call a vet.",
   },
   parrot: {
-    food: ["Most of her food should be parrot pellets.", "Add washed veg and a little fruit every day.", "Nuts and seeds are only treats."],
-    water: ["Change her water every day, because she drops food in it.", "Give her a dish to bathe in. It's good for her feathers."],
-    home: ["This kitchen is only pretend. A real bird should never live in a kitchen.", "Fumes from hot non-stick pans can kill a bird.", "She needs a special lamp, because window glass stops the good sunlight."],
-    clean: ["Clean her tray and dishes every day.", "Keep smoke, candles and sprays far away from her."],
-    play: ["She's very clever. Give her puzzles, or she gets sad.", "She needs to fly every day, in a safe room.", "Parrots need friends. Never leave her alone all day."],
-    health: ["Pulling out her own feathers means something is wrong.", "Weigh her often. Losing weight is a warning."],
-    never: "Avocado, chocolate, apple pips, and drinks with caffeine or alcohol.",
-    vet: "Her droppings change, she loses weight, or she pulls out feathers.",
+    food: ["Parrots mostly eat parrot pellets.", "Add washed vegetables and a little fruit every day.", "Nuts and seeds are just treats."],
+    water: ["Change the water every day. Parrots drop food in it!", "Give your parrot a dish to bathe in. It's good for feathers."],
+    home: ["This kitchen is just pretend. A real bird must never live in a kitchen.", "Smoke from a hot non-stick pan can kill a bird.", "Parrots need a special sun lamp. Sun through a window isn't enough."],
+    clean: ["Clean the tray and the dishes every day.", "Keep smoke, candles and sprays far away from birds."],
+    play: ["Parrots need company. Never leave one alone all day.", "Parrots are very clever. Give them puzzles, or they get sad.", "Parrots need to fly every day, in a safe room."],
+    health: ["A parrot who pulls out feathers needs help.", "Weigh your parrot often. Getting lighter is a warning."],
+    never: ["Never give a bird avocado, chocolate or apple pips.", "Never give a bird cola, coffee, tea or alcohol."],
+    vet: "The droppings change, or your parrot gets thin or pulls out feathers? Tell a grown-up and call a vet.",
   },
   pony: {
-    food: ["Ponies eat grass and hay, a little at a time, all day.", "Cut carrots and apples into long, thin strips.", "Too much rich grass can make her ill."],
-    water: ["A pony drinks a lot: from two up to five big buckets a day.", "Break the ice on her water in winter."],
-    home: ["She lives outside in a field, with somewhere dry to stand.", "Ponies need a pony friend.", "Check the field for bad plants, like ragwort."],
-    clean: ["Pick the mud and stones out of her hooves every day.", "Brush her before you ride, and look for sore places.", "Take the poo out of her stable every day."],
-    play: ["Wait an hour after a meal before you ride.", "Walk up to her shoulder, never from behind.", "Always wear a riding hat."],
-    health: ["Rolling, pawing and looking at her tummy can be colic. Call a vet right away.", "Look at her eyes, legs and poo every day."],
-    never: "Ragwort, foxglove, yew, acorns, sycamore seeds, and lawn clippings or any garden cuttings.",
-    vet: "She rolls, paws the ground or won't eat. Call at once.",
+    food: ["Ponies eat grass and hay, a little at a time, all day.", "Cut carrots and apples into long, thin strips.", "Too much rich grass can make a pony ill."],
+    water: ["Ponies drink a lot. They need two to five big buckets a day.", "In winter, break the ice on the water."],
+    home: ["Ponies live outside in a field, with a dry place to stand.", "Ponies get lonely. They need a pony friend.", "Ask a grown-up to check the field for bad plants, like ragwort."],
+    clean: ["Clean mud and stones out of the hooves every day.", "Brush your pony before you ride. Look for sore places.", "Take the poo out of the stable every day."],
+    play: ["Always wear a riding hat.", "Walk up to a pony's shoulder. Never walk up from behind.", "After a meal, wait one hour before you ride."],
+    health: ["Is your pony rolling or looking at its tummy? Call a vet right away.", "Look at your pony's eyes, legs and poo every day."],
+    never: ["Never give a pony ragwort, foxglove, yew, acorns or sycamore seeds.", "Never give a pony cut grass or anything else from the garden."],
+    vet: "Your pony rolls, scrapes the ground or won't eat? Tell a grown-up and call a vet right away.",
   },
 };
 
-/** Where the care facts come from. */
+/** Said on every food page and every health page. */
+export const BAD_FOOD = "If your pet eats something bad, tell a grown-up and call a vet right away.";
+export const PRETEND = "The medicine in this game is just pretend. Only a vet knows what a real pet needs.";
+
+/** How to play, by heading. */
+export const RULES: [string, string][] = [
+  ["Your pet", "Choose one pet and take good care of it. It needs you every day."],
+  ["Guide", "Tap the book. It tells you how to care for a real pet."],
+  ["Food and water", "Give food, and change the water. Hold the button to fill, and let go in the green part."],
+  ["Clean", "Rub the mess away with your finger."],
+  ["Play", "Every pet has three games. You can stroke your pet too."],
+  ["Train", "Press Click at the very moment your pet does the trick."],
+  ["Danger", "When you see a red warning, tap it fast."],
+  ["Ill", "Is your pet ill? Open Check-up and give medicine. Without care, a pet can die."],
+  ["Time", "One day in the game takes ten minutes. Your pet lives on when you close the game, so visit every day."],
+];
+
+/** The voice that reads the guides, and where the care facts come from. */
+export const VOICE = "The voice is made by a computer, with Kokoro (Apache 2.0).";
 export const SOURCES = "PDSA, RSPCA, Blue Cross, Cats Protection, Wood Green, World Horse Welfare and the Royal Veterinary College";
 /** The page that belongs to what the player just did. */
 export const tipFor = (kind: Kind, topic: Topic, turn: number) => {
   const lines = GUIDES[kind][topic];
   return lines[turn % lines.length]!;
 };
+/** The most important line of every page. */
+export const quickTips = (kind: Kind) => TOPICS.map((t) => GUIDES[kind][t.id][0]!);

@@ -63,7 +63,6 @@ export interface Species {
   toys: Item[];
   dangers: [Danger, Danger];
   ills: Partial<Record<IllKind, { name?: string; why: string }>>;
-  tips: string[];
   clean: { button: string; title: string; text: string; done: string; already: string; low: string; need: string };
   water: { title: string; text: string; low: string; good: string };
   bored: string;
@@ -74,4 +73,4 @@ export const f = (id: string, name: string, fill: number, joy: number, tint: str
 export const t = (id: string, name: string, cue: string, bond: number, secs: number): Trick => ({ id, name, cue, bond, secs });
 export const toy = (id: string, name: string, cost: number): Item => ({ id, name, cost, toy: true });
 export const cups = (what: string): Game => ({ id: "cups", pic: "cups", name: "Cups", text: "Find the treat.", how: `Which cup has the ${what}? Tap it.` });
-export const pan = (who: string): Danger => ({ id: "pan", call: "Smoke! Turn the pan off", fixed: `Pan off. Smoke is bad for ${who}.`, late: "breathed in the smoke. She needs medicine.", ill: "fumes", harm: 24 });
+export const pan = (who: string): Danger => ({ id: "pan", call: "Smoke! Turn the pan off", fixed: `Pan off. Smoke is dangerous for ${who}.`, late: "breathed in the smoke. She needs medicine.", ill: "fumes", harm: 24 });
