@@ -6,11 +6,12 @@
  * Checked in December 2026 against PDSA, RSPCA, Blue Cross, Cats Protection, Wood Green, World Horse Welfare,
  * SPCA New Zealand, RSPCA Australia and the Royal Veterinary College. See SOURCES.
  */
+import { familyLines } from "./family";
 import { friendLines } from "./friends";
 import { freeLines } from "./free";
 import type { Kind } from "./kinds";
 
-export type Topic = "food" | "water" | "home" | "clean" | "play" | "touch" | "health";
+export type Topic = "food" | "water" | "home" | "clean" | "play" | "touch" | "health" | "family";
 export const TOPICS: { id: Topic; label: string }[] = [
   { id: "food", label: "Food" },
   { id: "water", label: "Water" },
@@ -19,8 +20,9 @@ export const TOPICS: { id: Topic; label: string }[] = [
   { id: "play", label: "Play" },
   { id: "touch", label: "Touch" },
   { id: "health", label: "Health" },
+  { id: "family", label: "Babies" },
 ];
-export type Guide = Record<Exclude<Topic, "touch">, string[]> & { never: string[]; vet: string };
+export type Guide = Record<Exclude<Topic, "touch" | "family">, string[]> & { never: string[]; vet: string };
 
 export const GUIDES: Record<Kind, Guide> = {
   dog: {
@@ -155,4 +157,4 @@ export const tipFor = (kind: Kind, topic: Topic, turn: number) => {
 export const quickTips = (kind: Kind) => TOPICS.map((t) => pageOf(kind, t.id)[0]!);
 
 /** The lines on one page of an animal's guide. */
-export const pageOf = (kind: Kind, topic: Topic) => (topic === "touch" ? freeLines(kind) : topic === "home" ? [...GUIDES[kind].home, ...friendLines(kind)] : GUIDES[kind][topic]);
+export const pageOf = (kind: Kind, topic: Topic) => (topic === "touch" ? freeLines(kind) : topic === "family" ? familyLines(kind) : topic === "home" ? [...GUIDES[kind].home, ...friendLines(kind)] : GUIDES[kind][topic]);

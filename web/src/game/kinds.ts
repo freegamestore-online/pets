@@ -33,7 +33,7 @@ export interface Item {
   wall?: boolean;
   toy?: boolean;
 }
-export type IllKind = "cold" | "tummy" | "weak" | "fumes";
+export type IllKind = "cold" | "tummy" | "weak" | "fumes" | "bite";
 export interface Danger {
   id: string;
   call: string; // on the button that fixes it

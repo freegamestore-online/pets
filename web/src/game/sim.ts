@@ -1,8 +1,10 @@
 /** Everything about the pet that isn't drawing: needs, illness, bond, tricks and time. */
 import { BREEDS, breedFor, breedOf, PLAIN, type Style } from "./breeds";
 import { saveKey } from "./copy";
+import { brood, type Litter, quarrel, type Sex, tense } from "./family";
 import { type Food, type IllKind, type Item, type Kind, SPECIES, illness } from "./species";
 
+export type { Sex } from "./family";
 export const DAY = 600; // seconds in one of her days while you play
 export const AWAY_DAY = 86400; // away from the game she lives in real time
 const NIGHT = 0.83;
@@ -33,9 +35,13 @@ export interface Own {
   bond: number;
   tricks: Record<string, number>;
   word: string;
+  sex: Sex;
+  fixed?: boolean; // has had the operation that stops babies
+  due?: number; // days until her babies come
+  home?: number; // days since she moved in with others
   trial?: boolean; // she's only being looked at, and doesn't live here yet
 }
-const OWN = ["trial", "id", "name", "colour", "style", "cared", "age", "fun", "health", "ill", "bond", "tricks", "word"] as const;
+const OWN = ["trial", "id", "name", "colour", "style", "cared", "age", "fun", "health", "ill", "bond", "tricks", "word", "sex", "fixed", "due", "home"] as const;
 /** As many of one kind and breed as can live in one copy of the game. */
 export const MOST = 3;
 
@@ -70,6 +76,14 @@ export interface Pet extends Own {
   seen: number;
   best: Record<string, number>; // per game
   past: Past[];
+  split: boolean; // the wall is up, and each has a place of her own
+  strife: number; // 0 to 100, and then they fight
+  fights: number;
+  lost: number;
+  won: number;
+  litter?: Litter;
+  sire?: string; // the coat of the father
+  homed: number; // babies who found a good home
   mates: Own[]; // the others who live with her; the pet's own fields are those of the one being looked after now
 }
 
@@ -111,6 +125,13 @@ export function fresh(old?: Pet, kind: Kind = old?.kind ?? "dog"): Pet {
     best: old?.best ?? {},
     past: old?.past ?? [],
     id: 0,
+    sex: "f",
+    split: false,
+    strife: 0,
+    fights: 0,
+    lost: -1,
+    won: -1,
+    homed: old?.homed ?? 0,
     mates: [],
   };
 }
@@ -144,10 +165,10 @@ export const names = (p: Pet) => {
 };
 
 /** Another of the same kind and breed moves in. */
-export function befriend(p: Pet, o: { name: string; colour: string; style: Style }): boolean {
+export function befriend(p: Pet, o: { name: string; colour: string; style: Style; sex?: Sex }): boolean {
   if (!p.adopted || !p.alive || count(p) >= MOST) return false;
   const id = Math.max(...everyone(p).map((m) => m.id)) + 1;
-  p.mates.push({ id, name: o.name, colour: o.colour, style: { ...o.style }, cared: -1, age: 0, fun: 70, health: 100, ill: null, bond: 0, tricks: {}, word: "hello" });
+  p.mates.push({ id, sex: o.sex ?? "f", home: 0, name: o.name, colour: o.colour, style: { ...o.style }, cared: -1, age: 0, fun: 70, health: 100, ill: null, bond: 0, tricks: {}, word: "hello" });
   p.food = Math.min(p.food, 70);
   p.water = Math.min(p.water, 70);
   return true;
@@ -157,6 +178,8 @@ export function nextMate(p: Pet): boolean {
   if (!p.mates.length) return false;
   p.mates.sort((a, b) => a.id - b.id);
   const m = p.mates.shift()!;
+  p.strife = 0;
+  if (!p.mates.length) p.split = false;
   for (const k of OWN) (p as unknown as Record<string, unknown>)[k] = m[k];
   p.alive = true;
   p.cause = "";
@@ -196,6 +219,8 @@ export function live(p: Pet, days: number, away = false, rnd: () => number = Mat
     const d = Math.min(left, 0.01);
     left -= d;
     home(p, d, away);
+    quarrel(p, d, away, rnd);
+    brood(p, d, rnd);
     self(p, d, rnd);
     for (let i = 0; i < p.mates.length && p.alive; i++) {
       swap(p, i);
@@ -220,8 +245,10 @@ function home(p: Pet, d: number, away: boolean) {
   const slow = p.asleep ? 0.45 : 1;
   const more = breedOf(p.kind, p.breed).need ?? {};
   const n = p.mates.length;
-  p.food = clamp(p.food - DROP.food * (more.food ?? 1) * (1 + n * 0.35) * d * slow);
-  p.water = clamp(p.water - DROP.water * (more.water ?? 1) * (1 + n * 0.35) * d * slow);
+  // A mother with babies eats and drinks for all of them.
+  const young = p.litter ? 1.1 + p.litter.coats.length * 0.06 : [p, ...p.mates].some((m) => m.due !== undefined) ? 1.15 : 1;
+  p.food = clamp(p.food - DROP.food * (more.food ?? 1) * (1 + n * 0.35) * young * d * slow);
+  p.water = clamp(p.water - DROP.water * (more.water ?? 1) * (1 + n * 0.35) * young * d * slow);
   p.clean = clamp(p.clean - DROP.clean * (more.clean ?? 1) * (1 + n * 0.5) * d * slow);
   // Sleeping with the light on is poor sleep.
   p.rest = clamp(p.rest + (p.asleep ? (p.lights ? 150 : 260) : -DROP.rest * (more.rest ?? 1)) * d);
@@ -232,7 +259,7 @@ function self(p: Pet, d: number, rnd: () => number) {
   p.age += d;
   const more = breedOf(p.kind, p.breed).need ?? {};
   const toys = 1 - 0.09 * SPECIES[p.kind].toys.filter((o) => p.owned.includes(o.id)).length;
-  const company = p.mates.length ? COMPANY[p.kind] : 1;
+  const company = p.mates.length && !p.split ? COMPANY[p.kind] : 1;
   p.fun = clamp(p.fun - DROP.fun * (more.fun ?? 1) * d * toys * company * (p.asleep ? 0.15 : 1));
 
   let harm = 0;
@@ -401,7 +428,7 @@ export function save(p: Pet) {
 export function load(): Pet {
   try {
     const p = JSON.parse(localStorage.getItem(saveKey()) ?? "null") as Pet | null;
-    if (p?.v === 1 && p.kind in SPECIES) return { ...fresh(undefined, p.kind), ...p, breed: p.breed ?? breedFor(p.kind, p.colour), style: { ...PLAIN, ...p.style }, mates: Array.isArray(p.mates) ? p.mates.slice(0, MOST - 1) : [] };
+    if (p?.v === 1 && p.kind in SPECIES) return { ...fresh(undefined, p.kind), ...p, breed: p.breed ?? breedFor(p.kind, p.colour), style: { ...PLAIN, ...p.style }, mates: Array.isArray(p.mates) ? p.mates.slice(0, MOST - 1).map((m) => ({ ...m, sex: m.sex ?? "f" })) : [] };
   } catch {
     // Fall through to choosing a pet.
   }
@@ -420,6 +447,7 @@ export function plea(p: Pet): string {
     if (!say && p.health < 30) say = `${p.name} is very weak.`;
   });
   if (say) return say;
+  if (tense(p)) return `${names(p)} are cross with each other.`;
   const some = p.mates.length > 0;
   const are = `${names(p)} ${some ? "are" : "is"}`;
   if (p.water < 25) return some ? `${are} thirsty.` : sp.water.low;

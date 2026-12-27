@@ -190,6 +190,7 @@ const ILLS: Record<IllKind, { name: string; why: string }> = {
   cold: { name: "a cold", why: "This comes from a dirty home or cold wind." },
   tummy: { name: "a bad tummy", why: "This comes from old water or the wrong food." },
   weak: { name: "weakness", why: "Your pet waited too long for food, water or sleep, or got badly hurt." },
+  bite: { name: "a small bite", why: "This comes from a fight. A vet must clean every bite, even a small one." },
   fumes: { name: "sore lungs", why: "Smoke from a hot pan is dangerous for pets." },
 };
 export const illness = (k: Kind, i: IllKind) => ({ ...ILLS[i], ...SPECIES[k].ills[i] });
