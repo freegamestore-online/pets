@@ -1,5 +1,6 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { atHome, movesOut } from "../game/copy";
+import { offlineReady, onOffline } from "../game/offline";
 import * as S from "../game/sim";
 import { illness, itemsFor, SPECIES } from "../game/species";
 import type { Stage } from "../game/stage";
@@ -144,7 +145,7 @@ export function CheckSheet({ stage, pet, onClose }: Props) {
             )}
           </div>
         )}
-        {tab === "more" && <More name={pet.name} />}
+        {tab === "more" && <More name={pet.name} brief />}
       </div>
     </Sheet>
   );
@@ -153,7 +154,7 @@ export function CheckSheet({ stage, pet, onClose }: Props) {
 const Steps = ({ children }: { children: ReactNode }) => <ol className="grid list-decimal gap-1 pl-5">{children}</ol>;
 
 /** How to keep another pet: one home screen icon each. */
-export function More({ name }: { name: string }) {
+export function More({ name, brief = false }: { name: string; brief?: boolean }) {
   const site = <a className="font-bold text-accent underline" href="/" target="_blank" rel="noreferrer">pets.freegamestore.online</a>;
   return (
     <div className="grid gap-2 text-[14px] leading-snug">
@@ -172,7 +173,17 @@ export function More({ name }: { name: string }) {
           <li>Give it a new name, open the new icon and choose a pet.</li>
         </Steps>
       )}
+      {!brief && <Offline />}
     </div>
+  );
+}
+
+function Offline() {
+  const ok = useSyncExternalStore(onOffline, offlineReady);
+  return (
+    <p>
+      {ok ? <b>Ready to play without internet.</b> : "Getting ready to play without internet."} Open each new icon once while you're online.
+    </p>
   );
 }
 
