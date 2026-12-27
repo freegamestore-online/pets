@@ -8,14 +8,14 @@ import { type Snap, Stage } from "./game/stage";
 import { Adopt } from "./ui/adopt";
 import { Bar, Btn, Icon, type IconName } from "./ui/bits";
 import { GuideSheet } from "./ui/guide";
-import { CheckSheet, FoodSheet, More, MoreSheet, PlaySheet, ShopSheet, TrainSheet } from "./ui/sheets";
+import { CheckSheet, FoodSheet, More, MoreSheet, PlaySheet, ShopSheet, StartOver, TrainSheet } from "./ui/sheets";
 
 type Open = "food" | "play" | "train" | "check" | "shop" | "more" | null;
 const SHEETS = { food: FoodSheet, play: PlaySheet, train: TrainSheet, check: CheckSheet, shop: ShopSheet, more: MoreSheet };
 
-const Rules = ({ pet }: { pet: S.Pet }) => (
+const Rules = ({ pet, startOver }: { pet: S.Pet; startOver: () => void }) => (
   <div className="grid gap-3 text-[16px] leading-snug">
-    <p>Choose one pet, her breed and how she looks. She's yours for good, she lives in your kitchen, and she needs you every day. A pony lives in her stable.</p>
+    <p>Choose one pet, her breed and how she looks. She stays with you, she lives in your kitchen, and she needs you every day. A pony lives in her stable.</p>
     <p><b>Care guide:</b> tap the book to learn how to look after a real one.</p>
     <p><b>Food and water:</b> feed her different foods and change her water. Hold to fill, and let go in the green band.</p>
     <p><b>Clean:</b> rub the mess away with your finger.</p>
@@ -26,6 +26,8 @@ const Rules = ({ pet }: { pet: S.Pet }) => (
     <p>One of her days takes ten minutes while you play. When the game is closed she lives in real time, so look in every day.</p>
     <p className="font-bold">More pets</p>
     <More name={pet.adopted ? pet.name : ""} />
+    {pet.adopted && <p className="font-bold">Start over</p>}
+    <StartOver pet={pet} startOver={startOver} />
     <p>More free games at <a className="font-bold text-accent underline" href="https://freegamestore.online">freegamestore.online</a>.</p>
   </div>
 );
@@ -40,6 +42,15 @@ export default function App({ pick = null, moved = false }: { pick?: Kind | null
   });
   const s = useSyncExternalStore(stage.subscribe, stage.read);
   const { kind, adopted, name, coins, age } = s.pet;
+  const [begun, setBegun] = useState(0);
+  /** Back to choosing. Only this copy's save is replaced; every other icon has a save of its own. */
+  const startOver = () => {
+    S.save(S.fresh(undefined, kind));
+    stage.reload();
+    stage.hideTip();
+    stage.say("Choose your new pet.");
+    setBegun(begun + 1);
+  };
 
   useEffect(() => dressPage(kind, adopted ? name : `My ${SPECIES[kind].label}`), [kind, adopted, name]);
   useEffect(() => watch(() => location.replace("/?moved=1"), () => stage.reload()), [stage]);
@@ -47,18 +58,19 @@ export default function App({ pick = null, moved = false }: { pick?: Kind | null
     <GameShell
       topbar={
         <GameTopbar
+          key={begun}
           title={adopted ? name : "Pets"}
           stats={[{ label: "Coins", value: coins, accent: true }, { label: "Day", value: adopted ? Math.floor(age) + 1 : 1 }]}
-          rules={<Rules pet={s.pet} />}
+          rules={<Rules pet={s.pet} startOver={startOver} />}
         />
       }
     >
-      <Kitchen stage={stage} s={s} />
+      <Kitchen key={begun} stage={stage} s={s} startOver={startOver} />
     </GameShell>
   );
 }
 
-function Kitchen({ stage, s }: { stage: Stage; s: Snap }) {
+function Kitchen({ stage, s, startOver }: { stage: Stage; s: Snap; startOver: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { muted } = useSound();
   const [open, setOpen] = useState<Open>(null);
@@ -125,7 +137,7 @@ function Kitchen({ stage, s }: { stage: Stage; s: Snap }) {
         {!p.adopted ? <Adopt key={p.past.length} stage={stage} pet={p} more={() => setOpen("more")} /> : !p.alive ? <Farewell stage={stage} pet={p} more={() => setOpen("more")} /> : s.mode === "home" ? <Care stage={stage} pet={p} open={setOpen} /> : <Task stage={stage} s={s} />}
       </div>
       {page && <GuideSheet kind={p.kind} breed={p.breed} start={page} onClose={() => setPage(null)} />}
-      {Panel && <Panel stage={stage} pet={p} onClose={() => setOpen(null)} />}
+      {Panel && <Panel stage={stage} pet={p} onClose={() => setOpen(null)} startOver={startOver} />}
     </div>
   );
 }

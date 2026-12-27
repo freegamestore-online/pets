@@ -12,6 +12,7 @@ interface Props {
   stage: Stage;
   pet: S.Pet;
   onClose: () => void;
+  startOver: () => void;
 }
 
 const TILE = "flex min-h-[66px] flex-col items-center justify-center gap-0.5 rounded-xl border border-line bg-panel px-1 py-1.5 text-center text-[13px] font-semibold leading-tight active:scale-[.97] transition-transform";
@@ -168,7 +169,7 @@ export function More({ name, brief = false }: { name: string; brief?: boolean })
   const site = <a className="font-bold text-accent underline" href="/" target="_blank" rel="noreferrer">pets.freegamestore.online</a>;
   return (
     <div className="grid gap-2 text-[14px] leading-snug">
-      <p>{name ? `${name} is this app's only pet, for good.` : "Each app holds one pet, for good."} For another one, add Pets to your home screen again. Every icon has its own pet.</p>
+      <p>{name ? `${name} is this app's only pet.` : "Each app holds one pet."} For another one, add Pets to your home screen again. Every icon has its own pet.</p>
       {movesOut() ? (
         <Steps>
           {atHome() ? <li>Open {site} in your browser.</li> : null}
@@ -197,8 +198,45 @@ function Offline() {
   );
 }
 
-export function MoreSheet({ pet, onClose }: Props) {
-  return <Sheet title="More pets" onClose={onClose}><More name={pet.adopted ? pet.name : ""} /></Sheet>;
+export function MoreSheet({ pet, onClose, startOver }: Props) {
+  return (
+    <Sheet title="More pets" onClose={onClose}>
+      <div className="grid min-h-0 gap-3 overflow-y-auto">
+        <More name={pet.adopted ? pet.name : ""} />
+        <StartOver pet={pet} startOver={startOver} />
+      </div>
+    </Sheet>
+  );
+}
+
+/** Back to choosing an animal, for this icon only. It asks twice, and the safe answer always comes first. */
+export function StartOver({ pet, startOver }: Pick<Props, "pet" | "startOver">) {
+  const [asked, setAsked] = useState(0);
+  if (!pet.adopted) return null;
+  if (!asked)
+    return (
+      <div className="grid gap-2 text-[14px] leading-snug">
+        <p>Want a different animal or breed on this icon? You can start over from the beginning.</p>
+        <Btn onClick={() => setAsked(1)}>Start over</Btn>
+      </div>
+    );
+  const yes = () => {
+    if (asked === 1) setAsked(2);
+    else startOver();
+  };
+  return (
+    <div role="group" aria-label="Start over" className="grid gap-2 rounded-2xl border-2 border-danger p-3 text-[15px] leading-snug" aria-live="polite">
+      <p className="font-display text-[18px] font-bold leading-tight">{asked === 1 ? `Say goodbye to ${pet.name}?` : "Are you really sure?"}</p>
+      <p>
+        {asked === 1
+          ? `${pet.name}, her tricks, your ${pet.coins} coins, her toys and the album will all be gone from this icon. A real pet can't be started over, so ask a grown-up first.`
+          : `This can't be undone. ${pet.name} won't come back.`}
+      </p>
+      <Btn look="main" onClick={() => setAsked(0)}>{pet.alive ? `Keep ${pet.name}` : "Go back"}</Btn>
+      <Btn className="!text-danger" onClick={yes}>{asked === 1 ? "Yes, start over" : `Yes, delete ${pet.name}`}</Btn>
+      <p className="text-[13px] text-muted">Pets on your other home screen icons stay as they are.</p>
+    </div>
+  );
 }
 
 export function ShopSheet({ stage, pet, onClose }: Props) {

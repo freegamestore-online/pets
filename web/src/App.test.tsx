@@ -84,6 +84,11 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+const openRules = async () => {
+  const b = [...box.querySelectorAll("button")].find((x) => /rules|how to play|help/i.test(`${x.getAttribute("aria-label")} ${x.textContent}`));
+  await act(async () => b!.click());
+};
+
 const adopt = async (label: string) => {
   await press(label);
   await press("Choose the");
@@ -146,6 +151,33 @@ it("gives every home screen copy its own pet", async () => {
   expect(pet("pets-copy-1")).toMatchObject({ kind: "dog", adopted: true });
   expect(pet("pets-copy-2")).toMatchObject({ kind: "fish", adopted: true });
   expect(document.querySelector('link[rel="manifest"]')!.getAttribute("href")).toBe("/copies/1-dog.webmanifest");
+});
+
+it("starts over on one icon only, after asking twice", async () => {
+  await show("/pet/1/", true);
+  await adopt("Dog");
+  await close();
+  const dog = localStorage.getItem("pets-copy-1");
+  await show("/pet/2/", true);
+  await adopt("Cat");
+  await openRules();
+  await press("Start over");
+  await press("Keep");
+  await press("Start over");
+  await press("Yes, start over");
+  expect(pet("pets-copy-2")).toMatchObject({ kind: "cat", adopted: true });
+  await press("Yes, delete");
+  await run(1);
+  expect(pet("pets-copy-2")).toMatchObject({ adopted: false, coins: fresh().coins, owned: [], past: [], tricks: {}, bond: fresh().bond });
+  expect(location.pathname).toBe("/pet/2/");
+  expect(localStorage.getItem("pets-copy-1")).toBe(dog);
+  await adopt("Hamster");
+  await close();
+  await show("/pet/2/", true);
+  expect(pet("pets-copy-2")).toMatchObject({ kind: "hamster", adopted: true, age: expect.any(Number) });
+  await close();
+  await show("/pet/1/", true);
+  expect(pet("pets-copy-1")).toMatchObject({ kind: "dog", adopted: true });
 });
 
 it("says goodbye after she was forgotten, then welcomes one of the same kind", async () => {

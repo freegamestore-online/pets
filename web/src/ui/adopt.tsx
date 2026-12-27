@@ -25,7 +25,7 @@ export function Adopt({ stage, pet, more }: { stage: Stage; pet: Pet; more: () =
             </button>
           ))}
         </div>
-        <p className="text-center text-[13px] font-medium leading-tight text-muted">One pet, for good. You can't swap her later.</p>
+        <p className="text-center text-[13px] font-medium leading-tight text-muted">One pet for each icon. Choose well, she stays with you.</p>
         <div className="flex gap-1.5">
           {!atHome() && <Btn className="grid place-items-center" aria-label="Add her to your home screen" onClick={more}><Icon name="home" /></Btn>}
           <Btn look="main" className="flex-1 text-[16px]" onClick={() => setStep(1)}>Choose the {sp.one}</Btn>
