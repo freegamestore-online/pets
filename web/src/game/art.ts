@@ -1,4 +1,5 @@
 /** Paints the budgie's parts once, feather by feather, so moving her each frame is cheap. Its brushes serve the other pets too. */
+import type { Dress } from "./looks";
 
 export type Ctx = CanvasRenderingContext2D;
 
@@ -39,6 +40,8 @@ export interface BirdArt {
   cheek: string;
   eye: string;
   young: boolean;
+  big?: number; // a show budgie's head
+  ring?: string; // colour of her leg ring
   face?: (g: Ctx, art: BirdArt, q: Pose) => void; // another bird's beak and eye
 }
 
@@ -370,15 +373,63 @@ function paintHead(g: Ctx, p: Plumage, young: boolean, rnd: () => number) {
   g.globalCompositeOperation = "source-over";
 }
 
-export function paintBird(colour: string, young: boolean, k: number): BirdArt {
-  const p = (PLUMAGE[colour] ?? PLUMAGE.green!);
+/** Clear patches where a pied bird has no body colour. */
+function patchy(g: Ctx, p: Plumage, at: [number, number, number, number][]) {
+  const r = rng(21);
+  g.save();
+  g.globalCompositeOperation = "source-atop";
+  for (const [x, y, w, h] of at)
+    for (let i = 0; i < 170; i++) {
+      const a = r() * 6.283;
+      const d = Math.sqrt(r());
+      g.strokeStyle = r() > 0.4 ? p.face : r() > 0.5 ? "#ffffff" : p.faceShade;
+      g.globalAlpha = 0.85;
+      g.lineWidth = 2.6;
+      const px = x + Math.cos(a) * w * d;
+      const py = y + Math.sin(a) * h * d;
+      g.beginPath();
+      g.moveTo(px, py);
+      g.lineTo(px - 2, py + 6);
+      g.stroke();
+    }
+  g.restore();
+}
+
+function crest(g: Ctx, p: Plumage) {
+  for (let i = 0; i < 9; i++) feather(g, 6 + i * 1.4, -165 + Math.abs(i - 4) * 0.7, 27 - Math.abs(i - 4) * 1.6, 9, -2.35 + i * 0.3, p.faceShade, p.face, 0.8, 0.6);
+}
+
+/** Long feathers over her brow, as show budgies have. */
+function brow(g: Ctx, p: Plumage) {
+  const r = rng(31);
+  g.lineCap = "round";
+  for (let i = 0; i < 90; i++) {
+    const t = r();
+    const x = -20 + t * 44;
+    const y = -160 - Math.sin(t * Math.PI) * 9 + r() * 16;
+    g.strokeStyle = t < 0.3 ? (r() > 0.5 ? p.edge : p.bar) : r() > 0.35 ? p.face : p.faceShade;
+    g.globalAlpha = 0.9;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.quadraticCurveTo(x + 3, y - 1, x + 5 + t * 2, y + 6 + t * 3);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+
+export function paintBird({ breed, colour, mark, wear }: Dress, young: boolean, k: number): BirdArt {
+  const base = PLUMAGE[colour] ?? PLUMAGE.green!;
+  const p = mark === "clear" ? { ...base, bar: base.edge, edge: "#fffdf2" } : base;
   const rnd = rng(7);
   return {
     tail: sprite(-80, -30, 90, 125, k, (g) => paintTail(g, p)),
-    body: sprite(-52, -146, 102, 166, k, (g) => paintBody(g, p, rnd)),
-    wing: sprite(-84, -124, 130, 190, k, (g) => paintWing(g, p, young)),
+    body: sprite(-52, -146, 102, 166, k, (g) => { paintBody(g, p, rnd); if (mark === "pied") patchy(g, p, [[6, -40, 26, 21], [-8, -72, 14, 12], [20, -6, 16, 12]]); }),
+    wing: sprite(-84, -124, 130, 190, k, (g) => { paintWing(g, p, young); if (mark === "pied") patchy(g, p, [[-22, -56, 15, 20], [-46, 4, 12, 26]]); }),
     open: sprite(-100, -125, 130, 160, k, (g) => paintOpen(g, p)),
-    head: sprite(-42, -178, 92, 104, k, (g) => paintHead(g, p, young, rnd)),
+    head: sprite(-42, -204, 92, 130, k, (g) => { paintHead(g, p, young, rnd); if (breed === "crested") crest(g, p); if (breed === "show") brow(g, p); }),
+    big: breed === "show" ? 1.17 : 1,
+    ring: wear,
     cheek: p.cheek,
     eye: p.eye,
     young,
@@ -414,7 +465,7 @@ export interface Pose {
 
 export const POSE: Pose = { x: 0, y: 0, face: 1, lean: 0, head: 0, hx: 0, hy: 0, fluff: 0, open: 0, flap: 0, eye: 1, beak: 0, foot: 0, tail: 0, squash: 0, sit: 0, lie: 0, rear: 0, dip: 0, roll: 0, run: 0, step: 0, swim: 0 };
 
-function leg(g: Ctx, x: number, lift: number, air: number) {
+function leg(g: Ctx, x: number, lift: number, air: number, ring?: string) {
   const fx = x + lift * 24;
   const fy = -lift * 34 + air * -4;
   g.strokeStyle = "#a98a86";
@@ -423,6 +474,14 @@ function leg(g: Ctx, x: number, lift: number, air: number) {
   g.moveTo(x - 1, -10);
   g.quadraticCurveTo(x + lift * 16, -6 - lift * 10, fx, fy - 1);
   g.stroke();
+  if (ring) {
+    g.strokeStyle = ring;
+    g.lineWidth = 7.5;
+    g.beginPath();
+    g.moveTo(x - 0.6, -8.5);
+    g.lineTo(x - 0.2, -4);
+    g.stroke();
+  }
   // Two toes forward, two back, curled over the perch.
   for (const [dx, dy, w] of [[-5, 5, 3.6], [8, 5, 4], [3, 7, 4], [-1.5, 7, 3.6]] as const) {
     const ex = fx + dx * (1 + lift * 0.5);
@@ -590,7 +649,7 @@ export function drawBird(g: Ctx, art: BirdArt, q: Pose) {
     g.translate(0, -58);
     g.rotate(-q.lean);
     g.translate(0, 58);
-    leg(g, -9, 0, 0);
+    leg(g, -9, 0, 0, art.ring);
     g.restore();
   }
   if (q.foot > 0.02) leg(g, 10, q.foot, 0);
@@ -616,6 +675,7 @@ export function drawBird(g: Ctx, art: BirdArt, q: Pose) {
   g.save();
   g.translate(4 + q.hx, -106 + q.hy + q.fluff * 7);
   g.rotate(q.head);
+  if (art.big) g.scale(art.big, art.big);
   g.scale(1 + q.fluff * 0.05, 1 - q.fluff * 0.02);
   g.translate(-4, 106);
   stamp(g, art.head);
