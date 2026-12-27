@@ -5,8 +5,10 @@ import { atHome, movesOut } from "../game/copy";
 import { offlineReady, onOffline } from "../game/offline";
 import * as S from "../game/sim";
 import { illness, itemsFor, SPECIES } from "../game/species";
+import { quickTips } from "../game/guides";
 import type { Stage } from "../game/stage";
 import { Bar, Btn, Pic, Sheet } from "./bits";
+import { Listen, lit, useTalk } from "./listen";
 
 interface Props {
   stage: Stage;
@@ -107,6 +109,7 @@ export function CheckSheet({ stage, pet, onClose }: Props) {
   const due = S.jobDue(pet);
   const collar = choices(pet.kind, pet.breed, pet.colour).find((c) => c.key === "wear");
   const what = ill && illness(pet.kind, ill.kind);
+  const { line: heard } = useTalk();
   return (
     <Sheet title="Check-up" onClose={onClose}>
       <div className="mb-1.5 grid grid-cols-4 gap-1 rounded-xl bg-panel p-0.5">
@@ -130,9 +133,15 @@ export function CheckSheet({ stage, pet, onClose }: Props) {
               {job && <Btn look={due ? "main" : undefined} className="flex-1" disabled={!due} onClick={() => { stage.job(); onClose(); }}>{due ? job.button : "Done for today"}</Btn>}
             </div>
             {job && <p className="text-[13px] leading-tight text-muted">{job.why}</p>}
+            {(what || job) && <Listen lines={[...(what ? [what.why] : []), ...(job ? [job.why] : [])]} />}
           </div>
         )}
-        {tab === "tips" && <ul className="grid gap-1 text-[14px] leading-snug">{sp.tips.map((t) => <li key={t}>{t}</li>)}</ul>}
+        {tab === "tips" && (
+          <div className="grid gap-1.5 text-[14px] leading-snug">
+            <Listen lines={quickTips(pet.kind)} />
+            <ul className="grid gap-1">{quickTips(pet.kind).map((t) => <li key={t} className={lit(heard === t)}>{t}</li>)}</ul>
+          </div>
+        )}
         {tab === "album" && (
           <div className="grid gap-2 text-[14px]">
             <label className="flex items-center gap-2 font-semibold">
@@ -225,7 +234,7 @@ export function StartOver({ pet, startOver }: Pick<Props, "pet" | "startOver">) 
     else startOver();
   };
   return (
-    <div role="group" aria-label="Start over" className="grid gap-2 rounded-2xl border-2 border-danger p-3 text-[15px] leading-snug" aria-live="polite">
+    <div ref={(el) => el?.scrollIntoView?.({ block: "nearest" })} role="group" aria-label="Start over" className="grid gap-2 rounded-2xl border-2 border-danger p-3 text-[15px] leading-snug" aria-live="polite">
       <p className="font-display text-[18px] font-bold leading-tight">{asked === 1 ? `Say goodbye to ${pet.name}?` : "Are you really sure?"}</p>
       <p>
         {asked === 1

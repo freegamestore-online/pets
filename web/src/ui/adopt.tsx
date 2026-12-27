@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BREEDS, breedOf, choices, type Style } from "../game/breeds";
 import { atHome } from "../game/copy";
 import type { Pet } from "../game/sim";
 import { type Kind, KINDS, SPECIES } from "../game/species";
 import type { Stage } from "../game/stage";
+import { voice } from "../game/voice";
 import { Btn, Icon } from "./bits";
 
 const box = (on: boolean) => `min-w-0 rounded-xl border-2 bg-panel font-bold leading-tight ${on ? "border-accent" : "border-line"}`;
@@ -14,6 +15,11 @@ export function Adopt({ stage, pet, more }: { stage: Stage; pet: Pet; more: () =
   const [step, setStep] = useState(again ? 2 : 0);
   const [name, setName] = useState<string | null>(null);
   const sp = SPECIES[pet.kind];
+  const { about } = breedOf(pet.kind, pet.breed);
+  // With the sound on, a tap on a breed also says what it's like.
+  useEffect(() => {
+    if (step === 1) voice.say(about);
+  }, [step, about]);
   if (step === 0)
     return (
       <div className="mx-auto grid w-full max-w-[420px] gap-1.5">
@@ -25,7 +31,7 @@ export function Adopt({ stage, pet, more }: { stage: Stage; pet: Pet; more: () =
             </button>
           ))}
         </div>
-        <p className="text-center text-[13px] font-medium leading-tight text-muted">One pet for each icon. Choose well, she stays with you.</p>
+        <p className="text-center text-[13px] font-medium leading-tight text-muted">One pet for each icon. Choose well. Your pet stays with you.</p>
         <div className="flex gap-1.5">
           {!atHome() && <Btn className="grid place-items-center" aria-label="Add her to your home screen" onClick={more}><Icon name="home" /></Btn>}
           <Btn look="main" className="flex-1 text-[16px]" onClick={() => setStep(1)}>Choose the {sp.one}</Btn>
@@ -40,7 +46,7 @@ export function Adopt({ stage, pet, more }: { stage: Stage; pet: Pet; more: () =
             <button key={b.id} type="button" aria-pressed={pet.breed === b.id} onClick={() => stage.dress(pet.kind, { breed: b.id })} className={`min-h-[48px] px-1 text-[15px] ${box(pet.breed === b.id)}`}>{b.name}</button>
           ))}
         </div>
-        <p className="grid min-h-[34px] place-items-center text-center text-[13px] font-medium leading-tight text-muted">{breedOf(pet.kind, pet.breed).about}</p>
+        <p className="grid min-h-[34px] place-items-center text-center text-[13px] font-medium leading-tight text-muted">{about}</p>
         <div className="flex gap-1.5">
           <Btn onClick={() => setStep(0)}>Back</Btn>
           <Btn look="main" className="flex-1 text-[16px]" onClick={() => setStep(2)}>Next</Btn>

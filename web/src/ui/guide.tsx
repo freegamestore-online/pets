@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { breedOf } from "../game/breeds";
-import { GUIDES, SOURCES, type Topic, TOPICS } from "../game/guides";
+import { BAD_FOOD, GUIDES, PRETEND, SOURCES, type Topic, TOPICS, VOICE } from "../game/guides";
 import { type Kind, SPECIES } from "../game/species";
 import { Icon, type IconName, Sheet } from "./bits";
+import { Listen, lit, useTalk } from "./listen";
 
 const PICTURE: Record<Topic, IconName> = { food: "food", water: "water", home: "home", clean: "clean", play: "play", health: "check" };
 
@@ -12,6 +13,9 @@ export function GuideSheet({ kind, breed = "", start, onClose }: { kind: Kind; b
   const g = GUIDES[kind];
   const sp = SPECIES[kind];
   const own = breedOf(kind, breed);
+  const { line: heard } = useTalk();
+  const note = own.notes[topic];
+  const red = topic === "food" ? [...g.never, BAD_FOOD] : topic === "health" ? [g.vet, PRETEND] : [];
   return (
     <Sheet title={`${sp.label} care guide`} onClose={onClose}>
       <div className="mb-2 grid shrink-0 grid-cols-6 gap-1 rounded-xl bg-panel p-0.5" role="group" aria-label="Pages">
@@ -23,19 +27,19 @@ export function GuideSheet({ kind, breed = "", start, onClose }: { kind: Kind; b
         ))}
       </div>
       <div key={topic} className="grid h-[236px] min-h-0 content-start gap-1.5 overflow-y-auto overscroll-contain text-[15px] leading-snug landscape:h-auto landscape:flex-1" tabIndex={0} role="region" aria-label={TOPICS.find((t) => t.id === topic)!.label}>
+        <Listen lines={[...g[topic], ...(note ? [note] : []), ...red]} />
         <ul className="grid gap-1.5">
           {g[topic].map((line) => (
-            <li key={line} className="flex gap-2"><span aria-hidden="true" className="mt-[7px] h-2 w-2 shrink-0 rounded-full bg-accent" />{line}</li>
+            <li key={line} className={`flex gap-2 ${lit(heard === line)}`}><span aria-hidden="true" className="mt-[7px] h-2 w-2 shrink-0 rounded-full bg-accent" />{line}</li>
           ))}
         </ul>
-        {own.notes[topic] && <p className="rounded-xl border-2 border-accent px-2.5 py-1.5"><b>{own.name}:</b> {own.notes[topic]}</p>}
-        {topic === "food" && <p className="rounded-xl border-2 border-danger px-2.5 py-1.5"><b>Never feed her:</b> {g.never} If she eats something bad, tell a grown-up and ring a vet straight away.</p>}
-        {topic === "health" && (
-          <>
-            <p className="rounded-xl border-2 border-danger px-2.5 py-1.5"><b>Tell a grown-up and ring a vet if:</b> {g.vet[0]!.toLowerCase() + g.vet.slice(1)}</p>
-            <p className="text-[13px] text-muted">Medicine in this game is pretend. Only a vet can say what a real pet needs. Facts from {SOURCES}.</p>
-          </>
+        {note && <p className={`rounded-xl border-2 border-accent px-2.5 py-1.5 ${lit(heard === note)}`}><b>{own.name}:</b> {note}</p>}
+        {red.length > 0 && (
+          <div className="grid gap-1 rounded-xl border-2 border-danger px-2.5 py-1.5">
+            {red.map((line) => <p key={line} className={lit(heard === line)}>{line}</p>)}
+          </div>
         )}
+        {topic === "health" && <p className="text-[13px] text-muted">Facts from {SOURCES}. {VOICE}</p>}
       </div>
     </Sheet>
   );
