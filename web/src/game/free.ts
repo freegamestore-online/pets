@@ -118,6 +118,11 @@ export const NOT_YET = "Not yet. Something here isn't safe.";
 export const ALL_SAFE = "All safe! Now open the door.";
 export const ENOUGH_TREATS = "That's enough treats for today.";
 export const TOO_DARK = "It's dark outside. Wait for the morning.";
+export const RUNS = "Catch me if you can! Touch your pet as it runs.";
+export const CAUGHT = "You caught your dog! Dogs love this game.";
+export const SCARED = "You caught your pet. Now your pet is scared. Stroke slowly to help.";
+export const CALMED = "That's better. Now your pet feels safe with you.";
+export const ON_FINGER = "Your bird came to you! Keep your finger still.";
 export const HOME_SAFE = "Home again, safe and happy.";
 
 /** The guide's page about touch and free time. */
@@ -125,4 +130,5 @@ export const freeLines = (kind: Kind) => {
   const f = FREE[kind];
   return [f.like, f.no, f.chase, f.out, f.back];
 };
-export const freeWords = (kind: Kind) => [...freeLines(kind), ...FREE[kind].risks.map((r) => r.done), ...(kind === "fish" ? [] : [SAFE, NOT_YET, ALL_SAFE, HOME_SAFE])];
+export const tagLines = (kind: Kind) => (kind === "fish" || kind === "tortoise" ? [] : kind === "budgie" || kind === "parrot" ? [RUNS, ON_FINGER] : kind === "dog" ? [RUNS, CAUGHT] : [RUNS, SCARED, CALMED]);
+export const freeWords = (kind: Kind) => [...freeLines(kind), ...tagLines(kind), ...FREE[kind].risks.map((r) => r.done), ...(kind === "fish" ? [] : [SAFE, NOT_YET, ALL_SAFE, HOME_SAFE])];

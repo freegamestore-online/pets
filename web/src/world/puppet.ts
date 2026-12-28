@@ -49,6 +49,8 @@ interface Doll {
   reach: number;
   tall: number;
   half: number;
+  /** Where dirt sits on her, as dots. */
+  places?: number[];
 }
 
 const REST: Pose = { x: 0, y: 0, face: 1, lean: 0, head: 0, hx: 0, hy: 0, fluff: 0, open: 0, flap: 0, eye: 1, beak: 0, foot: 0, tail: 0, squash: 0, sit: 0, lie: 0, rear: 0, dip: 0, roll: 0, run: 0, step: 0, swim: 0 };
@@ -136,7 +138,7 @@ class Studio {
   }
 
   /** Draws her on the canvas, `w` by `h` dots, showing only the window she is in. */
-  shoot(a: Animal, held: ReturnType<Animal["pose"]>, win: [number, number, number, number], high: number, w: number, h: number, fine: number) {
+  shoot(a: Animal, held: ReturnType<Animal["pose"]>, win: [number, number, number, number], high: number, w: number, h: number, fine: number, mud?: import("./gl").Mud) {
     const { easel, kit } = this;
     if (!easel || !kit) return;
     if (this.canvas.width < w || this.canvas.height < h) {
@@ -145,7 +147,7 @@ class Studio {
     }
     const eye: V3 = [0, high, FAR];
     easel.begin(w, h);
-    kit.body.show({ easel, eye, cam: kit.math.windowed(...win, eye, 50, 1200), lamp: kit.gl.DAYLIGHT }, a, held.bones, held.place, held.open, held.puff, fine);
+    kit.body.show({ easel, eye, cam: kit.math.windowed(...win, eye, 50, 1200), lamp: kit.gl.DAYLIGHT, mud }, a, held.bones, held.place, held.open, held.puff, fine);
   }
 }
 
@@ -278,7 +280,7 @@ export class Puppet {
     const less = Math.min(1, 1100 / Math.max(w, h));
     w = Math.max(8, Math.round(w * less));
     h = Math.max(8, Math.round(h * less));
-    s.shoot(d.animal, held, win, high, w, h, [1, 0.8, 0.6, 0.4][this.ease]!);
+    s.shoot(d.animal, held, win, high, w, h, [1, 0.8, 0.6, 0.4][this.ease]!, this.dirt(d));
     this.time();
     this.box = [win[0] * k + q.x, -win[3] * k + q.y, (win[1] - win[0]) * k, (win[3] - win[2]) * k];
     this.at = [q.x, q.y];
@@ -350,19 +352,47 @@ export class Puppet {
     return { bone: d.dots.bone[at]!, high: 1 - (y - this.box[1]) / this.box[3], near };
   }
 
-  /** Picks `n` places on her coat, well spread and away from her edges, for mud and loose hair. */
-  spots(n: number): number[] {
+  /** How much dirt is on each of her twelve places, 0 to 1. The game keeps it; nothing here means a clean coat. */
+  mud?: ArrayLike<number>;
+
+  /** The dirt the way the painter wants it. */
+  private dirt(d: Doll): import("./gl").Mud | undefined {
+    const { mud } = this;
+    if (!mud) return undefined;
+    let any = false;
+    for (let i = 0; i < 12; i++) any ||= mud[i]! > 0.02;
+    if (!any) return undefined;
+    d.places ??= this.spots(12);
+    const { pos } = d.dots;
+    const at = new Float32Array(48);
+    d.places.forEach((j, i) => at.set([pos[j * 3]!, pos[j * 3 + 1]!, Math.abs(pos[j * 3 + 2]!), mud[i]!], i * 4));
+    return { at, r: ((d.tall / (SCALE[d.kind] ?? 1)) || 60) * (d.kind === "tortoise" ? 0.24 : 0.13), col: d.kind === "cat" ? [0.1, 0.085, 0.07, 0.5] : [0.075, 0.042, 0.02, 0.93] };
+  }
+
+  /** Where dirt number `i` is now, in the units of her pose. */
+  place(i: number): [number, number] | undefined {
+    const d = this.now;
+    if (!d) return undefined;
+    d.places ??= this.spots(12);
+    const j = d.places[i];
+    return j === undefined ? undefined : this.spot(j);
+  }
+
+  /** Picks `n` places on her coat, well spread and away from her edges, the lowest first: dirt starts at the feet. */
+  private spots(n: number): number[] {
     const d = this.now, s = studio;
     if (!d || !s?.ok) return [];
     const out = new Float32Array(d.dots.n * 2);
     const held = d.animal.pose({ ...REST, face: 1 }, 0);
     const top = lay(d.dots, out, held.bones, held.place, EYE[d.kind] ?? 95, s.math.times)[3];
     const inside: number[] = [];
-    for (let i = 3; i < d.dots.skin; i += 5) {
+    // A tortoise wears hers on the shell, which is no part of the skin.
+    const end = d.kind === "tortoise" ? d.dots.n : d.dots.skin;
+    for (let i = 3; i < end; i += 5) {
       const x = out[i * 2]!, y = out[i * 2 + 1]!;
-      if (y < top * 0.24 || y > top * 0.8) continue;
+      if (y < top * 0.05 || y > top * 0.72) continue;
       let all = 0;
-      for (let j = 0; j < d.dots.skin && all < 15; j++) {
+      for (let j = 0; j < end && all < 15; j++) {
         const u = out[j * 2]! - x, v = out[j * 2 + 1]! - y, r = Math.hypot(u, v);
         if (r > 6 && r < 11) all |= 1 << ((u > 0 ? 1 : 0) + (v > 0 ? 2 : 0));
       }
@@ -382,11 +412,11 @@ export class Puppet {
       }
       got.push(next);
     }
-    return got;
+    return got.sort((a, b) => out[a * 2 + 1]! - out[b * 2 + 1]!);
   }
 
   /** Where one of those places is now. */
-  spot(i: number): [number, number] | undefined {
+  private spot(i: number): [number, number] | undefined {
     const d = this.now;
     if (!d || this.shown <= 0 || i >= d.dots.n) return undefined;
     const k = SCALE[d.kind] ?? 1;

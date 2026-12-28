@@ -3,7 +3,7 @@
  * or leave her alone, and she takes it as a real animal would. A chase is fun for a dog and frightening for the others.
  */
 import { type Pose, POSE } from "./art";
-import { ENOUGH_TREATS, FREE, HOME_SAFE, NOT_YET, type Risk } from "./free";
+import { CALMED, CAUGHT, ENOUGH_TREATS, FREE, HOME_SAFE, NOT_YET, ON_FINGER, RUNS, type Risk, SCARED } from "./free";
 import type { Kind } from "./kinds";
 import { type Extra, moveBeast } from "./moves";
 import { clamp, type Env, type Play } from "./plays";
@@ -14,7 +14,7 @@ import { crossPose, nicePose, type Part, partAt, Strokes, taste } from "./touch"
 export type Tool = "hand" | "toy" | "treat";
 export type Phase = "safe" | "open" | "out" | "home" | "over";
 /** What the panel below the room says about her. */
-export type Mood = "happy" | "calm" | "scared" | "hiding" | "cross" | "wild" | "tired" | "loving" | "busy";
+export type Mood = "happy" | "calm" | "scared" | "hiding" | "cross" | "wild" | "tired" | "loving" | "busy" | "caught";
 
 export interface Hooks {
   say(text: string, secs?: number): void;
@@ -26,6 +26,10 @@ export interface Hooks {
   treat: string;
   /** How big she is among her own kind. */
   grown: number;
+  /** The room was made safe earlier today, so that needn't be done again. */
+  safe?: boolean;
+  /** The last danger has just gone. */
+  made?(): void;
 }
 
 type Ctx = CanvasRenderingContext2D;
@@ -54,6 +58,8 @@ const flies = (k: Kind) => k === "budgie" || k === "parrot";
 /** These hide when they are frightened. */
 const hides = (k: Kind) => k === "cat" || k === "rabbit" || k === "guinea" || k === "hamster";
 const TREATS = 5;
+/** She runs at the first touch, and at this one she's caught. */
+export const CATCH = 4;
 
 /** Where each unsafe thing is, and how high up to tap it. */
 const SPOT: Record<string, [number, number, number]> = {
@@ -104,7 +110,11 @@ export class Outing implements Play {
   private open = 0;
   private wide = 0;
   private nice = 0;
-  private finger = { on: false, x: 0, y: 0, v: 0, still: 0, moved: 0, onPet: false };
+  private finger = { on: false, x: 0, y: 0, v: 0, still: 0, moved: 0, onPet: false, t: 0, hit: false };
+  /** Tag: how often she's been touched, how long ago, how many more legs she runs, and whether she's caught and waits to be calmed. */
+  private tag = { hits: 0, ago: 9, legs: 0, held: 0 };
+  /** The bird sits on your finger. */
+  private guest = false;
   private toy: { x: number; y: number; z: number; vx: number; vy: number; vz: number; spin: number; held: boolean; live: boolean } = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, held: false, live: false };
   private crumb: { x: number; y: number; z: number } | null = null;
   private pops: { x: number; y: number; t: number; heart: boolean }[] = [];
@@ -117,7 +127,8 @@ export class Outing implements Play {
 
   constructor(private e: Env, private hooks: Hooks) {
     this.way = WAYS[e.kind as Exclude<Kind, "fish">];
-    this.risks = FREE[e.kind].risks.map((r) => ({ ...r, a: 1, fixed: false }));
+    this.risks = FREE[e.kind].risks.map((r) => ({ ...r, a: hooks.safe ? 0 : 1, fixed: !!hooks.safe }));
+    if (hooks.safe) this.phase = "open";
     const [x, z] = this.way.home;
     this.at = { x, y: flies(e.kind) ? 62 + this.perchUp : 0, z };
     if (["rabbit", "guinea", "hamster", "tortoise", "pony"].includes(e.kind)) this.turn = -Math.PI / 2 + 0.3;
@@ -182,7 +193,10 @@ export class Outing implements Play {
     this.idle = 0;
     this.e.sfx("good");
     this.hooks.trust(1);
-    if (!this.unsafe) this.phase = "open";
+    if (!this.unsafe) {
+      this.phase = "open";
+      this.hooks.made?.();
+    }
     this.hooks.say(r.done, 3.6);
   }
 
@@ -225,7 +239,7 @@ export class Outing implements Play {
 
   press(px: number, py: number) {
     const part = this.partHere(px, py);
-    this.finger = { on: true, x: px, y: py, v: 0, still: 0, moved: 0, onPet: part !== undefined };
+    this.finger = { on: true, x: px, y: py, v: 0, still: 0, moved: 0, onPet: part !== undefined, t: this.t, hit: false };
     this.idle = 0;
     if (this.phase === "safe") {
       let best = 1e9, hit = "";
@@ -248,6 +262,146 @@ export class Outing implements Play {
       return;
     }
     if (this.tool === "treat" && this.phase === "out") return this.offer(px, py);
+    // While she runs, any touch on her or close to her counts at once.
+    if (this.tool === "hand" && this.running && this.near(px, py, 60)) this.poke(px, py);
+  }
+  private get running() {
+    return this.tag.hits > 0 && this.tag.hits < CATCH && (this.to !== null || this.hop !== null);
+  }
+  private near(px: number, py: number, by: number) {
+    if (this.inside || this.hidden) return false;
+    const [x, y, s] = this.seen();
+    return Math.hypot(px - x, py - (y - (flies(this.kind) ? 62 : 44) * s)) < Math.max(by * this.eye.s, 64 * s);
+  }
+
+  /** A quick touch: she runs, and you run after her. */
+  private poke(px: number, py: number) {
+    const k = this.kind, g = this.tag, f = this.finger;
+    f.hit = true;
+    if (this.hidden || this.inside) return;
+    if (this.tired >= 1) {
+      this.do("look", 1.2);
+      return this.hooks.say(FREE[k].back, 5);
+    }
+    // Pushed again while she's frightened: now she really gets away.
+    if (g.held > 0 || (k !== "dog" && !this.running && this.fear > 0.36)) {
+      if (k === "dog") return void this.do("roll", 1.6);
+      if (k === "tortoise") return void (this.fear = 0.9);
+      g.held = 0;
+      g.hits = 0;
+      return this.fright();
+    }
+    this.heart(px, py - 16, false);
+    this.crumb = null;
+    this.toy.held = false;
+    this.toy.live = false;
+    this.nice = 0;
+    if (k === "tortoise") {
+      // In goes the head. There's no catching game with a tortoise.
+      this.to = null;
+      this.act.len = 0;
+      this.fear = 0.75;
+      this.e.sfx("tap");
+      return this.hooks.say(FREE.tortoise.chase, 5);
+    }
+    g.hits = g.ago > 9 ? 1 : g.hits + 1;
+    g.ago = 0;
+    this.e.sfx("pop");
+    if (g.hits >= CATCH) return this.caught();
+    if (k !== "dog") this.fear = Math.max(this.fear, 0.08 * g.hits);
+    this.tired = Math.min(1, this.tired + 0.025);
+    this.hooks.fun(k === "dog" ? 2 : 0.8);
+    if (g.hits === 1) this.hooks.say(RUNS, 3.5);
+    if (flies(k)) {
+      const best = [0, 2, 3, 1].filter((i) => Math.hypot(this.perches[i]![0] - this.at.x, this.perches[i]![1] - this.at.y) > 40);
+      return this.fly(this.perches[best[Math.floor(this.e.rnd() * Math.min(2, best.length))] ?? 0]!, () => this.do("look", 1));
+    }
+    g.legs = 2 + Math.floor(this.e.rnd() * 2);
+    this.leg(px, py);
+  }
+  /** One dash across the room, then the next. */
+  private leg(px: number, py: number) {
+    const g = this.tag;
+    g.legs -= 1;
+    const [hx, hz] = R.floorAt(this.eye, px, py);
+    const a = Math.atan2(this.at.z - hz, this.at.x - hx) + (this.e.rnd() - 0.5) * 1.4;
+    let [x, z] = this.keep(this.at.x + Math.cos(a) * 200, this.at.z + Math.sin(a) * 140);
+    if (Math.hypot(x - this.at.x, z - this.at.z) < 80) [x, z] = this.keep(-Math.sign(this.at.x || 1) * (60 + this.e.rnd() * 110), 215 - this.at.z + (this.e.rnd() - 0.5) * 60);
+    this.walk(x, z, this.way.dash * (1 - 0.09 * g.hits), () => {
+      if (g.legs > 0) return this.leg(this.at.x, this.at.y);
+      // She stops and looks round: are you coming?
+      this.do(this.kind === "dog" ? "bow" : this.kind === "rabbit" || this.kind === "hamster" ? "stand" : "look", 1.8);
+      this.wait = 2.2;
+    });
+  }
+  private caught() {
+    const k = this.kind;
+    this.to = null;
+    this.hop = null;
+    this.speed = 0;
+    this.tag.hits = 0;
+    this.got += k === "dog" ? 5 : 3;
+    if (flies(k)) return this.fright();
+    const [x, y, s] = this.seen();
+    if (k === "dog") {
+      for (let i = 0; i < 7; i++) this.heart(x + (i - 3) * 14, y - (60 + (i % 3) * 18) * s);
+      this.e.sfx("good");
+      this.do("roll", 2.2);
+      this.wait = 2.6;
+      this.tag.held = 2;
+      this.hooks.fun(6);
+      this.hooks.trust(1);
+      return this.hooks.say(CAUGHT, 4);
+    }
+    // The others find it frightening, so now you make it good again.
+    this.fear = 0.44;
+    this.tag.held = 7;
+    this.wait = 3;
+    this.act.len = 0;
+    this.hooks.trust(-1);
+    this.hooks.fun(2);
+    this.hooks.say(SCARED, 5);
+  }
+  /** Slow strokes after the chase: she trusts you again. */
+  private calmed() {
+    this.tag.held = 0;
+    this.fear = 0;
+    this.wait = 2;
+    this.got += 2;
+    this.e.sfx("good");
+    this.hooks.trust(3);
+    this.hooks.say(CALMED, 4);
+    const [x, y, s] = this.seen();
+    for (let i = 0; i < 6; i++) this.heart(x + (i - 2.5) * 14, y - (60 + (i % 3) * 18) * s);
+  }
+  /** A bird comes to a hand that keeps still. */
+  private lure() {
+    const f = this.finger, k = this.kind;
+    if (!flies(k) || this.inside || this.phase !== "out" || this.tool !== "hand") return;
+    if (this.guest) {
+      if (f.on) return;
+      this.guest = false;
+      this.wait = 0.2;
+      return this.fly(this.perches[0]!);
+    }
+    if (!f.on || f.still < 1.6 || this.hop || f.onPet || this.fear > 0.7) return;
+    const z = 120;
+    const [x0, y0] = R.see(this.eye, 0, 0, z), [x1] = R.see(this.eye, 100, 0, z);
+    const u = 100 / (x1 - x0);
+    this.guest = true;
+    this.fly([(f.x - x0) * u, Math.max(0, (y0 - f.y) * u + 14), z], () => {
+      if (!this.finger.on) return;
+      this.fear = 0;
+      this.do("look", 2);
+      this.wait = 3;
+      this.got += 2;
+      this.e.sfx("good");
+      this.hooks.trust(2);
+      this.hooks.fun(2);
+      this.hooks.say(ON_FINGER, 4);
+      const [x, y, s] = this.seen();
+      for (let i = 0; i < 4; i++) this.heart(x + (i - 1.5) * 13, y - (120 + (i % 2) * 20) * s);
+    });
   }
 
   drag(px: number, py: number) {
@@ -266,6 +420,8 @@ export class Outing implements Play {
       return;
     }
     if (this.tool !== "hand") return;
+    if (this.running && this.tag.ago > 0.6 && this.near(px, py, 44)) return this.poke(px, py);
+    if (f.hit) return;
     const part = this.partHere(px, py);
     if (part === undefined || this.speed > this.way.walk * 1.3 || this.hop) return;
     f.onPet = true;
@@ -279,7 +435,8 @@ export class Outing implements Play {
     const n = this.strokes.feel(this.kind, part, far);
     if (n === "nice") {
       this.nice = Math.min(1, this.nice + far * 0.013);
-      this.fear = Math.max(0, this.fear - d * 0.002);
+      this.fear = Math.max(0, this.fear - d * (this.tag.held > 0 ? 0.0035 : 0.002));
+      if (this.tag.held > 0 && this.kind !== "dog" && this.fear < 0.1) this.calmed();
       this.hooks.fun(d * 0.02);
       this.hooks.trust(d * 0.0016);
       if (this.e.rnd() < d * 0.018) this.heart(px, py - 14);
@@ -300,8 +457,9 @@ export class Outing implements Play {
     const f = this.finger;
     this.strokes.lift();
     f.on = false;
+    if ((this.phase === "out" || this.phase === "home") && this.tool === "hand" && f.onPet && !f.hit && f.moved <= 14 && this.t - f.t < 0.45) return this.poke(f.x, f.y);
     // A tap on the floor calls her over.
-    if (this.phase !== "out" || this.tool !== "hand" || f.moved > 14 || f.onPet || this.hidden || this.inside || this.fear > 0.3) return;
+    if (this.phase !== "out" || this.tool !== "hand" || f.moved > 14 || f.onPet || f.hit || this.hidden || this.inside || this.fear > 0.3) return;
     const [x, z] = this.floor(f.x, f.y);
     if (flies(this.kind)) return;
     if (this.tired < 1) this.walk(x, z, this.way.walk, () => this.do("look", 1.2));
@@ -403,8 +561,9 @@ export class Outing implements Play {
       }
       return;
     }
-    if (rush) {
+    if (rush && !f.onPet) {
       if (k === "dog") {
+        this.tag.hits = Math.max(1, this.tag.hits);
         this.wild = Math.min(1, this.wild + dt * 0.075);
         this.tired = Math.min(1, this.tired + dt * 0.012);
         if (!this.to || this.to.v < 200) this.bolt(f.x, f.y);
@@ -419,7 +578,7 @@ export class Outing implements Play {
         }
       } else {
         const was = this.fear;
-        this.fear = Math.min(1, this.fear + dt * (k === "pony" ? 1.1 : 1.7));
+        this.fear = Math.min(1, this.fear + dt * (this.running ? 0.12 : k === "pony" ? 1.1 : 1.7));
         if (was < 0.45 && this.fear >= 0.45) this.fright();
       }
       return;
@@ -427,6 +586,10 @@ export class Outing implements Play {
     if (k === "dog") {
       if (f.still > 1.2 || !f.on) this.wild = Math.max(0, this.wild - dt * 0.16);
       if (this.wild < 0.4) this.told.chase = false;
+    }
+    if (this.tag.held > 0 && k !== "dog") {
+      // Caught: she stays small until she's stroked, or left alone for a while.
+      return;
     }
     this.fear = Math.max(0, this.fear - dt * (f.on && d < 80 && !f.onPet ? 0.02 : 0.11));
   }
@@ -475,6 +638,10 @@ export class Outing implements Play {
     this.pops = this.pops.filter((p) => p.t < 1);
     this.nice = Math.max(0, this.nice - dt * 0.7);
     this.strokes.step(dt);
+    this.tag.ago += dt;
+    this.tag.held = Math.max(0, this.tag.held - dt);
+    if (this.tag.ago > 9) this.tag.hits = 0;
+    this.lure();
     if (this.phase === "out" || this.phase === "home") {
       this.chase(dt);
       if (!this.inside && !this.hidden) this.tired = Math.min(1, this.tired + dt / 110);
@@ -498,7 +665,9 @@ export class Outing implements Play {
 
   private feeling(): Mood {
     if (this.hidden) return "hiding";
+    if (this.tag.held > 0 && this.kind !== "dog") return "caught";
     if (this.fear > 0.35) return "scared";
+    if (this.running) return "happy";
     if (this.strokes.cross > 0.45) return "cross";
     if (this.wild > 0.85) return "wild";
     if (this.nice > 0.25) return "loving";
@@ -527,6 +696,7 @@ export class Outing implements Play {
       });
       return;
     }
+    if (this.guest) return void (this.wait = 0.4);
     if (this.finger.on && this.finger.onPet && this.nice > 0.05) return void (this.wait = 0.4);
     if (this.fear > 0.3) return void (this.wait = 0.5);
     if (this.crumb) return this.toTreat();
@@ -798,6 +968,12 @@ export class Outing implements Play {
     }
     if (!go && !this.hop) nicePose(k, q, this.nice, t);
     if (!this.hop) crossPose(k, q, Math.max(this.strokes.cross, k === "tortoise" ? this.fear * 1.6 : go ? 0 : this.fear), t);
+    if (this.tag.held > 0 && k !== "dog" && !go) {
+      // Caught: she makes herself small.
+      if (k === "pony") q.dip = Math.max(q.dip, 0.2);
+      else q.lie = Math.max(q.lie, 0.75);
+      q.squash = Math.sin(t * 9) * 0.35;
+    }
     if (this.hidden) {
       q.lie = 0.8;
       q.eye = 1;

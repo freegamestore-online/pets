@@ -136,20 +136,51 @@ export function crossPose(kind: Kind, q: Pose, c: number, t: number) {
 /** Strokes she likes: eyes half shut, leaning in. */
 export function nicePose(kind: Kind, q: Pose, n: number, t: number) {
   if (n <= 0.05) return;
-  q.eye = Math.min(q.eye, 1 - 0.8 * n);
+  q.eye = Math.min(q.eye, 1 - 0.95 * n);
   if (kind === "budgie" || kind === "parrot") {
     // Head down with the feathers up: the way a bird asks for more.
-    q.head = 0.42 * n;
-    q.hy += 7 * n;
-    q.fluff = Math.max(q.fluff, 0.6 * n);
+    q.head = (0.55 + Math.sin(t * 2.2) * 0.12) * n;
+    q.hy += 9 * n;
+    q.fluff = Math.max(q.fluff, 0.85 * n);
+    q.lean += Math.sin(t * 2.2) * 0.07 * n;
     return;
   }
   if (kind === "tortoise") {
-    q.hx += 6 * n;
+    // The neck comes right out, and she sways from side to side.
+    q.hx += (9 + Math.sin(t * 1.6) * 3) * n;
+    q.hy -= 5 * n;
+    q.foot = Math.max(q.foot, 0.25 * n);
     return;
   }
-  q.head = 0.16 * n;
-  q.hy += 4 * n;
-  if (kind === "dog") q.tail = Math.sin(t * 20) * 0.6 * n;
-  if (kind === "cat" || kind === "rabbit" || kind === "guinea") q.lie = Math.max(q.lie, 0.7 * n);
+  if (kind === "dog") {
+    // Head up into the hand, the whole back end wagging, mouth open.
+    q.head = (-0.22 + Math.sin(t * 2.6) * 0.1) * n;
+    q.tail = Math.sin(t * 20) * 0.95 * n;
+    q.lean += Math.sin(t * 20) * 0.03 * n;
+    q.beak = Math.max(q.beak, 0.32 * n);
+    q.eye = Math.max(q.eye, 0.35);
+    return;
+  }
+  if (kind === "cat") {
+    // Pushes up against the hand, tail in the air, kneading.
+    q.head = (-0.26 + Math.sin(t * 2.4) * 0.16) * n;
+    q.hy -= 3 * n;
+    q.dip = Math.max(q.dip, 0.16 * n);
+    q.foot = Math.max(0, Math.sin(t * 5)) * 0.35 * n;
+    q.tail = Math.sin(t * 1.8) * 0.4 * n;
+    return;
+  }
+  if (kind === "pony") {
+    // The neck stretches, the head drops and the lip hangs.
+    q.head = (0.3 + Math.sin(t * 1.7) * 0.08) * n;
+    q.hy += 9 * n;
+    q.hx += 5 * n;
+    q.beak = Math.max(q.beak, (0.12 + Math.sin(t * 6) * 0.1) * n);
+    return;
+  }
+  // The small ones melt flat under the hand.
+  q.head = 0.2 * n;
+  q.hy += 5 * n;
+  q.lie = Math.max(q.lie, 0.95 * n);
+  q.squash = Math.sin(t * 5) * 0.3 * n;
 }
