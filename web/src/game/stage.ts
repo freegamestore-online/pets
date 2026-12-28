@@ -6,9 +6,9 @@ import { type BeastArt, drawBeast, paintBeast } from "./beast";
 import { Copycat } from "./copycat";
 import { type FishArt, drawFish, paintFish } from "./fish";
 import { Flight } from "./flight";
-import { FREE, TOO_DARK } from "./free";
+import { CALMED, CAUGHT, FREE, RUNS, SCARED, TOO_DARK } from "./free";
 import { tipFor, type Topic } from "./guides";
-import { type Mood, Outing, type Phase, type Tool } from "./outing";
+import { CATCH, type Mood, Outing, type Phase, type Tool } from "./outing";
 import { crossPose, nicePose, type Part, partAt, partOf, Strokes } from "./touch";
 import * as H from "./homes";
 import { paintStable } from "./homes2";
@@ -55,6 +55,8 @@ export interface Snap {
   /** Out of the cage: how far it has got, and how she feels. */
   out: { phase: Phase; tool: Tool; mood: Mood; unsafe: number; treats: number; tired: boolean } | null;
   tip: { topic: Topic; text: string } | null; // something true about the real animal
+  /** She has just been touched and ran: there's more room to chase her outside her home. */
+  chase: boolean;
 }
 
 const HAZARD_TIME = 26;
@@ -67,10 +69,32 @@ const CALLS: Partial<Record<Kind, string>> = { dog: "Woof!", cat: "Meow!", guine
 const CROSS: Partial<Record<Kind, string>> = { dog: "Grrr!", cat: "Hiss!", rabbit: "Grunt!", hamster: "Squeak!", guinea: "Chatter!", pony: "Squeal!", tortoise: "Hiss!", budgie: "Squawk!", parrot: "Squawk!" };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
+/** How much dirt a walk or a game outdoors brings each second, and at most each time. */
+const MUDDY: Partial<Record<Kind, Partial<Record<GameId, [number, number]>>>> = {
+  dog: { run: [0.25, 14], fetch: [0.12, 8] },
+  pony: { run: [0.18, 12], trail: [0.12, 10], out: [0.1, 10] },
+  tortoise: { trail: [0.1, 8], out: [0.06, 8] },
+};
+
+/** Running round the room at home: where the ring starts, which way and how far round she is, how fast, and how many rounds. */
+interface Lap {
+  x: number;
+  way: 1 | -1;
+  a: number;
+  v: number;
+  end: number;
+}
+/** Tag: how often she's been touched, how long ago, and how long she still waits to be stroked after being caught. */
+const newTag = () => ({ hits: 0, ago: 99, held: 0, calm: 0 });
+/** These run a ring round the kitchen or the stable; the others dash about where they live. */
+const rounds = (k: Kind) => k === "dog" || k === "cat" || k === "pony" || k === "rabbit" || k === "guinea";
+/** How deep the ring is, and how much smaller she is at the back of it. */
+const DEEP = 42;
+
 /** What each pet has of her own on the screen: her body, where it is and what it's doing. */
-const BODY = ["art", "artKey", "pose", "at", "dir", "hop", "act", "idleIn", "blink", "gaze", "gazeIn", "tilt", "pet_", "strokes", "puppet", "extra", "zoom"] as const;
+const BODY = ["art", "artKey", "pose", "at", "dir", "hop", "act", "idleIn", "blink", "gaze", "gazeIn", "tilt", "pet_", "strokes", "puppet", "extra", "zoom", "lap", "tag"] as const;
 type Body = Record<(typeof BODY)[number], unknown> & { at: { x: number; y: number }; hop: { x1: number } | null };
-const body = (): Body => ({ art: null, artKey: "", pose: { ...POSE }, at: { x: 0, y: 0 }, dir: 1, hop: null, act: { name: "none", t: 0, len: 0 }, idleIn: 1 + Math.random() * 3, blink: 1, gaze: 0.4, gazeIn: 2, tilt: 0, pet_: 0, strokes: new Strokes(), puppet: new Puppet(), extra: { zoom: 1, prop: "" }, zoom: 1 });
+const body = (): Body => ({ art: null, artKey: "", pose: { ...POSE }, at: { x: 0, y: 0 }, dir: 1, hop: null, act: { name: "none", t: 0, len: 0 }, idleIn: 1 + Math.random() * 3, blink: 1, gaze: 0.4, gazeIn: 2, tilt: 0, pet_: 0, strokes: new Strokes(), puppet: new Puppet(), extra: { zoom: 1, prop: "" }, zoom: 1, lap: null, tag: newTag() });
 
 export class Stage {
   pet = S.load();
@@ -120,6 +144,14 @@ export class Stage {
   private tilt = 0;
   private pet_ = 0; // how much she's being stroked right now
   private strokes = new Strokes();
+  private lap: Lap | null = null;
+  private tag = newTag();
+  /** Someone was touched and ran a moment ago, so the button to the big room shows. */
+  private chasing = 0;
+  /** The day on which the room was last made safe. */
+  private safeOn = -1;
+  private held = 0;
+  private struck = false;
 
   private toast = "";
   private toastFor = 0;
@@ -133,8 +165,13 @@ export class Stage {
 
   private down: { x: number; y: number; id: number; t: number; moved: number } | null = null;
   private pour = { old: 0, level: 0, on: false, done: false };
-  private messes: K.Mess[] = [];
-  private stuck: { dot: number; x: number; y: number }[] = [];
+  /** How much dirt is on each of the twelve places, 0 to 1: on her coat, or around her home. It comes and goes little by little. */
+  private mud = new Float32Array(12);
+  /** Where that dirt is on her, while she's being washed. */
+  private stuck: [number, number][] = [];
+  /** How clean she was when the washing began, and how much mud this walk has brought. */
+  private was = 100;
+  private picked = 0;
   private cloth = { x: 0, y: 0, on: false };
   private ball = { x: 40, vx: 0, r: 0, hits: 0 };
   private lesson: { trick: Trick; shown: number; hits: number; judged: boolean; done: boolean; gained: boolean; gap: number } | null = null;
@@ -305,10 +342,12 @@ export class Stage {
     while (this.buds.length < n) this.buds.push(body());
     if (this.buds.length !== n) this.buds.length = n;
     this.fit();
+    this.soil();
     this.plan = [];
     this.all(() => {
       this.at = { x: this.spot, y: this.rest_() };
       this.hop = null;
+      this.stopLap();
       this.act = { name: "none", t: 0, len: 0 };
     });
   }
@@ -342,7 +381,7 @@ export class Stage {
     if (this.plan.length || this.down || this.hazard || (this.playIn -= dt) > 0) return;
     let calm = true;
     this.all(() => {
-      if (this.hop || this.act.t < this.act.len || this.pet.ill || this.pet.health < 25 || this.pet_ > 0.1) calm = false;
+      if (this.hop || this.lap || this.tag.ago < 6 || this.tag.held > 0 || this.act.t < this.act.len || this.pet.ill || this.pet.health < 25 || this.pet_ > 0.1) calm = false;
     });
     if (!calm || p.food < 12 || p.water < 12) return;
     this.playIn = 9 + Math.random() * 8;
@@ -416,6 +455,7 @@ export class Stage {
       spilt: this.pour.level > 1,
       out: this.game?.run instanceof Outing ? { phase: this.game.run.phase, tool: this.game.run.tool, mood: this.game.run.mood, unsafe: this.game.run.unsafe, treats: this.game.run.treats, tired: this.game.run.tired >= 1 } : null,
       tip: this.tip,
+      chase: this.mode === "home" && this.chasing > 0 && this.pet.kind !== "fish",
     };
   }
 
@@ -544,6 +584,7 @@ export class Stage {
       if (!this.down || e.pointerId !== this.down.id) return;
       const d = this.down;
       this.down = null;
+      this.held = this.t - d.t;
       this.lifted(d.x, d.y, d.moved);
     };
     const vis = () => {
@@ -708,6 +749,8 @@ export class Stage {
     this.lesson = null;
     this.cups = null;
     this.game = null;
+    if (this.picked > 5) this.say(`${this.pet.name} got a bit muddy out there. Wash or brush off the mud when you're back.`, 5);
+    this.picked = 0;
     this.act = { name: "none", t: 0, len: 0 };
     if (this.at.y !== this.rest_() || (this.buds.length && bird(this.pet.kind))) this.go(this.spot, this.rest_(), bird(this.pet.kind));
     this.others(() => bird(this.pet.kind) && this.go(this.spot, 0, true));
@@ -775,13 +818,12 @@ export class Stage {
   }
 
   startClean() {
-    const n = Math.min(12, Math.ceil((100 - this.pet.clean) / 8));
-    if (n < 2) return this.say(this.sp.clean.already);
+    if (this.pet.clean > 85.5) return this.say(this.sp.clean.already);
     this.mode = "clean";
-    this.messes = Array.from({ length: n }, (_, i) => H.messAt(this.pet.kind, i, this.pet.breed, SIZES[this.pet.style.size]));
-    // On the 3D pet, mud and loose hair stick to her coat and move with her.
+    this.was = this.pet.clean;
     this.stuck = [];
-    if (H.onHer(this.pet.kind)) this.puppet.spots(n).forEach((dot, i) => (this.stuck[i] = { dot, x: 0, y: 0 }));
+    // Nothing new shows up: only what could already be seen.
+    this.soil();
     this.act = { name: "none", t: 0, len: 0 };
     this.hop = null;
     if (H.onHer(this.pet.kind)) {
@@ -814,6 +856,7 @@ export class Stage {
     this.makeRoom();
     const run: Play = id === "out" ? new Outing(env, this.hooks()) : id === "flight" ? new Flight(env) : id === "fetch" ? new Fetch(env) : id === "run" ? new Runner(env) : id === "wand" ? new Wand(env, this.den.y) : id === "pop" ? new Pop(env) : id === "wheel" ? new Wheel(env) : id === "trail" ? new Trail(env) : id === "copy" ? new Copycat(env) : new Rings(env);
     this.hop = null;
+    this.all(() => this.stopLap());
     this.act = { name: "none", t: 0, len: 0 };
     this.at = { x: 0, y: 0 };
     this.mode = "play";
@@ -833,6 +876,8 @@ export class Stage {
       clock: p.clock,
       treat: this.sp.treatPic,
       grown: SIZES[p.style.size] ?? 1,
+      safe: this.safeOn === Math.floor(p.age),
+      made: () => void (this.safeOn = Math.floor(p.age)),
     };
   }
   /** Which part of her is at a point in the units of her pose: undefined when none is, null when only the flat pet is there. */
@@ -1032,10 +1077,44 @@ export class Stage {
 
   /* ---------- touch ---------- */
 
-  /** Where a mess is now: some stick to her and move with her. */
-  private whereIs(m: K.Mess, i: number): [number, number] {
-    const on = this.mode === "clean" ? this.stuck[i] : undefined;
-    return on ? [on.x, on.y] : [m.x, m.y];
+  /** Dirt number `i`, around her home. */
+  private messAt(i: number) {
+    const { kind, breed, style } = this.pet;
+    return { ...H.messAt(kind, i, breed, SIZES[style.size]), left: this.mud[i]! };
+  }
+  /** Lets the dirt that shows follow how clean she is, at most `most` of a place at a time. */
+  private soil(most = 12) {
+    const { mud } = this;
+    let more = S.dirtOf(this.pet.clean) - mud.reduce((n, v) => n + v, 0);
+    more = Math.max(-most, Math.min(most, more));
+    // The first place that has room takes it on; the last one loses it.
+    for (let i = 0; i < 12 && more > 0; i++) {
+      const n = Math.min(more, 1 - mud[i]!);
+      mud[i]! += n;
+      more -= n;
+    }
+    for (let i = 11; i >= 0 && more < 0; i--) {
+      const n = Math.min(-more, mud[i]!);
+      mud[i]! -= n;
+      more += n;
+    }
+  }
+  /** Rubs at a place. What comes off is off, also when she's only half washed. */
+  private rub(x: number, y: number, d: number) {
+    const her = H.onHer(this.pet.kind);
+    let off = false;
+    for (let i = 0; i < 12; i++) {
+      if (this.mud[i]! <= 0) continue;
+      const m = this.messAt(i);
+      const [mx, my] = (her && this.stuck[i]) || [m.x, m.y];
+      if (Math.abs(mx - x) > (her ? 30 : 24) || Math.abs(my - y) > (her ? 25 : 17)) continue;
+      const left = this.mud[i]! - d * 0.028;
+      // The last bit of a place is too faint to look for.
+      this.mud[i] = left < 0.1 ? 0 : left;
+      off = true;
+      if (!this.mud[i]) this.audio.wipe();
+    }
+    if (off) this.pet.clean = S.cleanOf(this.mud.reduce((n, v) => n + v, 0));
   }
 
   private onPet(x: number, y: number) {
@@ -1072,6 +1151,9 @@ export class Stage {
       hit.sort((a, b) => b.y - a.y);
       if (hit.length && hit[0]!.id !== p.id) this.choose_(hit[0]!.id);
     }
+    // While she runs, a touch on her or close to her counts at once.
+    this.struck = this.mode === "home" && this.fleeing && this.close(x, y);
+    if (this.struck) this.poke(x, y);
   }
 
   private dragged(x: number, y: number, d: number) {
@@ -1082,16 +1164,9 @@ export class Stage {
     if (this.mode === "clean") {
       this.cloth.x = x;
       this.cloth.y = y;
-      this.messes.forEach((m, i) => {
-        const [mx, my] = this.whereIs(m, i);
-        if (m.left > 0 && Math.abs(mx - x) < 24 && Math.abs(my - y) < 17) {
-          m.left -= d * 0.03;
-          if (m.left <= 0) this.audio.wipe();
-        }
-      });
-      if (this.messes.length && this.messes.every((m) => m.left <= 0)) {
-        S.scrub(this.pet);
-        this.messes = [];
+      this.rub(x, y, d);
+      if (this.mud.every((m) => m <= 0)) {
+        S.scrub(this.pet, this.was);
         this.audio.good();
         this.play("happy", 1.4);
         this.home();
@@ -1100,13 +1175,164 @@ export class Stage {
       }
       return;
     }
-    if (this.mode === "home") this.stroke(x, y, d);
+    if (this.mode === "home") {
+      if (this.fleeing && this.tag.ago > 0.6 && this.close(x, y)) {
+        this.struck = true;
+        return this.poke(x, y);
+      }
+      if (!this.struck) this.stroke(x, y, d);
+    }
+  }
+
+  /* ---------- touch her and she runs ---------- */
+
+  private get fleeing() {
+    return this.tag.hits > 0 && (this.lap !== null || this.hop !== null);
+  }
+  private close(x: number, y: number) {
+    const { top, y: floor } = this.den;
+    return Math.abs(x - this.at.x) < 72 && Math.abs(y - (floor + this.at.y - (this.pet.kind === "fish" ? 0 : top * 0.45))) < Math.max(58, top * 0.6);
+  }
+  private stopLap() {
+    if (this.lap && !bird(this.pet.kind)) this.at.y = this.rest_();
+    this.lap = null;
+    delete this.pose.turn;
+  }
+
+  /** A quick touch. A well pet runs, and after a few touches she's caught. */
+  private poke(x: number, y: number) {
+    const p = this.pet, g = this.tag, k = p.kind;
+    if (p.asleep) return this.say("Shh, she's asleep.");
+    if (p.ill || p.health < 25) {
+      this.play("shake", 1.3);
+      this.audio.sad();
+      return;
+    }
+    if (this.mode !== "home") return;
+    const f = FREE[k];
+    this.bits.push({ x, y: y - 10, vx: 0, vy: -60, t: 0, life: 0.6, kind: "star" });
+    this.pet_ = 0;
+    this.idleIn = 4;
+    if (k === "tortoise") {
+      // In goes the head. She comes out when she's left alone.
+      this.hop = null;
+      g.held = 4;
+      g.ago = 0;
+      this.audio.tap();
+      return this.say(f.chase, 5);
+    }
+    const again = g.held > 0;
+    g.hits = g.ago > 7 && !this.fleeing ? 1 : g.hits + 1;
+    g.ago = 0;
+    this.chasing = 9;
+    if (again && k !== "dog") {
+      // Pushed again while she's frightened.
+      g.held = 0;
+      g.hits = 1;
+      this.audio.bad();
+      S.love(p, -2);
+      this.say(f.chase, 5);
+    } else if (g.hits >= CATCH) return this.catch_();
+    else {
+      this.audio.chirp();
+      S.amuse(p, k === "dog" ? 1.5 : 0.6);
+      if (g.hits === 1) this.say(k === "fish" || bird(k) ? f.chase : RUNS, 4);
+    }
+    if (k === "fish") return this.go(this.at.x > 0 ? -66 : 66, Math.random() * 90 - 45, false, undefined, 3.2);
+    const { roam } = this.den;
+    if (bird(k)) {
+      // With others about, she flies to a free place.
+      if (this.buds.length) return this.go(this.stroll(), 0, true, () => this.play("look", 1.2));
+      const at = this.spot + (this.at.x > this.spot ? -1 : 1) * roam * 0.8;
+      return this.go(this.den.mid === undefined ? Math.max(-roam, Math.min(roam, at)) : at, 0, true, () => this.play("look", 1.2));
+    }
+    if (rounds(k)) {
+      const v = (k === "pony" ? 3.4 : 4.6) * (1 - 0.1 * g.hits);
+      if (this.lap) {
+        // Touched on the run: off again, a little slower, and round once more.
+        this.lap.v = v;
+        this.lap.end += Math.PI * 2;
+        return;
+      }
+      this.hop = null;
+      this.act = { name: "none", t: 0, len: 0 };
+      this.lap = { x: this.at.x, way: x > this.at.x ? -1 : 1, a: 0, v, end: Math.PI * 4 };
+      return;
+    }
+    // From side to side, as fast as she can.
+    const wide = Math.max(46, roam);
+    const side = x > this.at.x ? -1 : 1;
+    const run = (n: number) => this.go(side * (n % 2 ? wide : -wide), 0, false, () => (n < 5 ? run(n + 1) : this.play("stand", 1.4)), 2.4 - g.hits * 0.25);
+    run(1);
+  }
+
+  private catch_() {
+    const p = this.pet, g = this.tag, k = p.kind;
+    g.hits = 0;
+    if (k === "fish" || bird(k)) {
+      this.audio.bad();
+      S.love(p, -1);
+      this.go(this.spot > this.at.x ? this.spot + 40 : this.spot - 40, 0, bird(k));
+      return this.say(FREE[k].chase, 5);
+    }
+    if (this.lap) {
+      // She stops where she is and trots back to the front.
+      const { x } = this.at;
+      this.lap = null;
+      delete this.pose.turn;
+      this.go(Math.max(-60, Math.min(60, x)), 0, false, () => this.gotcha(), 2.4);
+    } else {
+      this.hop = null;
+      this.gotcha();
+    }
+  }
+  private gotcha() {
+    const p = this.pet;
+    this.chasing = 12;
+    if (p.kind === "dog") {
+      this.play("roll", 1.8);
+      this.audio.good();
+      this.hearts(6);
+      S.amuse(p, 4);
+      S.love(p, 1);
+      return this.say(CAUGHT, 4);
+    }
+    this.tag.held = 8;
+    this.tag.calm = 0;
+    this.idleIn = 8;
+    this.audio.sad();
+    this.say(SCARED, 5);
+  }
+
+  private stepTag(dt: number) {
+    const g = this.tag;
+    g.ago += dt;
+    if (g.held > 0 && (g.held -= dt) <= 0) g.held = 0;
+    const l = this.lap;
+    if (!l) return;
+    if (this.mode !== "home" || this.pet.asleep || this.pet.ill || !this.pet.alive) return this.stopLap();
+    // She gets going and slows down again.
+    l.a += l.v * dt * Math.min(1, 0.35 + l.a * 1.2, 0.3 + (l.end - l.a) * 0.9);
+    const wide = Math.min(this.pet.kind === "pony" ? 66 : 96, 150 - Math.abs(l.x)), far = (1 - Math.cos(l.a)) / 2;
+    this.at.x = l.x + l.way * Math.sin(l.a) * wide;
+    this.at.y = -DEEP * far;
+    const dx = l.way * Math.cos(l.a) * wide;
+    this.dir = Math.sign(dx) || 1;
+    this.pose.turn = Math.atan2(Math.sin(l.a) * 62, dx);
+    if (l.a < l.end - 0.03) return;
+    this.lap = null;
+    this.at = { x: l.x, y: 0 };
+    delete this.pose.turn;
+    this.dir = l.way;
+    this.pose.face = l.way;
+    // Are you coming?
+    this.play(this.pet.kind === "dog" ? "bow" : "look", 1.8);
   }
 
   /** A finger moves over her at home: what she thinks of it depends on where it is. */
   private stroke(x: number, y: number, d: number) {
     const p = this.pet;
-    if (!p.alive || p.asleep || this.hop || !this.onPet(x, y)) return;
+    if (!p.alive || p.asleep || this.hop || this.lap || !this.onPet(x, y)) return;
     const { size, y: floor } = this.den;
     const u = (x - this.at.x) / size, v = (y - floor - this.at.y) / size;
     let part = this.part(u, v);
@@ -1121,6 +1347,13 @@ export class Stage {
       this.pet_ = Math.min(n === "nice" ? 1 : 0.4, this.pet_ + d * 0.02);
       S.amuse(p, d * (n === "fine" ? 0.01 : p.fun < 60 ? 0.05 : 0.012));
       if (n === "nice" && Math.random() < d * 0.02) this.hearts(1);
+      if (n === "nice" && this.tag.held > 0 && p.kind !== "tortoise" && (this.tag.calm += d) > 130) {
+        this.tag.held = 0;
+        this.audio.good();
+        this.hearts(5);
+        S.love(p, 2);
+        this.say(CALMED, 4);
+      }
       if (Math.random() < d * 0.004) this.audio.chirp();
     } else if (n) {
       if (n === "cross") {
@@ -1163,13 +1396,11 @@ export class Stage {
       return;
     }
     if (this.onPet(x, y)) {
-      if (this.pet.asleep) return this.say("Shh, she's asleep.");
-      this.play(this.pet.ill ? "shake" : ["happy", walks(this.pet.kind) ? "look" : "sing", "look"][Math.floor(Math.random() * 3)]!, 1.3);
-      if (this.pet.ill) this.audio.sad();
-      else this.audio.chirp();
+      // A quick touch sets her off; a hand that rests on her doesn't.
+      if (!this.struck && this.held < 0.45) this.poke(x, y);
       return;
     }
-    if (this.pet.asleep || this.pet.ill) return;
+    if (this.pet.asleep || this.pet.ill || this.struck || this.lap) return;
     const { roam, y: ground } = this.den;
     if (this.pet.kind === "fish") {
       // She comes to a finger on the glass.
@@ -1241,6 +1472,7 @@ export class Stage {
       this.bubble = { text: CALLS[this.pet.kind] ?? "Hello!", t: 1.5 };
       this.audio.chirp();
     }
+    this.stopLap();
     this.act = { name, t: 0, len };
   }
 
@@ -1253,6 +1485,8 @@ export class Stage {
     }
     if (Math.abs(x - this.at.x) > 3) this.dir = Math.sign(x - this.at.x);
     this.act = { name: "none", t: 0, len: 0 };
+    this.lap = null;
+    delete this.pose.turn;
     if (fly) this.audio.flap();
     this.hop = { x0: this.at.x, y0: this.at.y, x1: x, y1: y, t: 0, len: fly ? 0.75 : this.pace(d) / fast, fly, then };
   }
@@ -1313,6 +1547,7 @@ export class Stage {
       }
       this.danger(dt);
     }
+    if (this.mode !== "clean") this.soil(dt * 0.5);
     if (this.toastFor > 0 && (this.toastFor -= dt) <= 0) {
       this.toast = "";
       this.emit();
@@ -1325,6 +1560,14 @@ export class Stage {
     const z = this.game;
     if (z) {
       z.run.step(dt);
+      // Outdoors the mud comes with every step. It shows at once, a little at a time.
+      const [rate, most] = MUDDY[p.kind]?.[z.id] ?? [0, 0];
+      const out = z.run instanceof Outing ? z.run.phase === "out" : !z.run.over;
+      const n = out ? Math.min(rate * dt, most - this.picked) : 0;
+      if (n > 0) {
+        S.muddy(p, n);
+        this.picked += n;
+      }
       if (z.run.over && !z.over) {
         this.finish();
         if (z.run.left === undefined) this.audio.sad();
@@ -1348,6 +1591,7 @@ export class Stage {
     }
     this.bits = this.bits.filter((b) => b.t < b.life);
     this.bubble.t -= dt;
+    this.chasing = Math.max(0, this.chasing - dt);
     this.bell = Math.max(0, this.bell - dt * 0.6);
     this.crumbs = Math.max(0, this.crumbs - dt);
     this.lid += ((this.act.name === "jump" && this.act.t < this.act.len ? 1 : 0) - this.lid) * Math.min(1, dt * 9);
@@ -1512,6 +1756,7 @@ export class Stage {
 
   private behave(dt: number) {
     const p = this.pet;
+    this.stepTag(dt);
     if (this.hop) {
       const h = this.hop;
       h.t += dt;
@@ -1547,7 +1792,7 @@ export class Stage {
       if (a.t >= a.len && this.mode !== "lesson") this.act = { name: "none", t: 0, len: 0 };
       return;
     }
-    if (!p.alive || this.hop) return;
+    if (!p.alive || this.hop || this.lap) return;
     if (p.asleep) {
       if (Math.random() < dt * 0.7) this.bits.push({ x: this.at.x + 40, y: this.den.y + this.at.y - (walks(p.kind) ? 62 : p.kind === "fish" ? 26 : 130), vx: 9, vy: -20, t: 0, life: 2.4, kind: "z" });
       return;
@@ -1811,13 +2056,27 @@ export class Stage {
     }
     if (!p.asleep && !fish) crossPose(kind, q, this.strokes.cross, t);
     const h = this.hop;
+    // Caught, or a tortoise that has been pushed: small and still.
+    if (this.tag.held > 0 && !h && !fish && kind !== "dog") {
+      const c = Math.min(1, this.tag.held) * Math.max(0, 1 - this.tag.calm / 160);
+      crossPose(kind, q, 0.9 * c, t);
+      if (kind === "pony") q.dip = Math.max(q.dip, 0.2 * c);
+      else if (kind !== "tortoise") q.lie = Math.max(q.lie, 0.75 * c);
+    }
+    if (this.lap) {
+      q.run = kind === "rabbit" ? 0.85 : 1;
+      q.step = o.step + this.lap.v * dt * ({ cat: 4.6, rabbit: 4.2, guinea: 5.5, pony: 3.6 }[kind as string] ?? 4.4);
+      if (kind === "rabbit") q.y -= Math.abs(Math.sin(q.step * 0.5)) * 15;
+      if (kind === "dog") q.beak = 0.25;
+      quick = 26;
+    }
     if (h) {
       const kk = Math.min(1, h.t / h.len);
       if (fish) {
         q.swim = t * 13;
         q.lean = Math.max(-0.5, Math.min(0.5, (h.y1 - h.y0) / 130)) * this.dir * Math.sin(kk * Math.PI);
       } else {
-        q.run = kind === "rabbit" ? 0.8 : 0.55;
+        q.run = kind === "rabbit" ? 0.8 : this.tag.ago < 4 ? 0.9 : 0.55;
         q.step = t * (({ hamster: 20, guinea: 18, pony: 8, tortoise: 5 } as Partial<Record<Kind, number>>)[kind] ?? 11);
         if (kind === "rabbit") q.y -= Math.abs(Math.sin(kk * Math.PI * Math.max(1, Math.round(Math.abs(h.x1 - h.x0) / 40)))) * 15;
       }
@@ -1870,9 +2129,9 @@ export class Stage {
     }
     const m = 1 - Math.exp(-dt * quick);
     o.x = q.x;
-    o.y = lerp(o.y, q.y, h ? 1 : m);
+    o.y = lerp(o.y, q.y, h || this.lap ? 1 : m);
     o.face = act === "spin" || act === "circle" ? q.face : lerp(o.face, q.face, 1 - Math.exp(-dt * (this.puppet.ready ? 8 : 16)));
-    this.glance(dt, act !== "none" || !!h || !!run?.pose);
+    this.glance(dt, act !== "none" || !!h || !!this.lap || !!run?.pose);
     for (const key of ["lean", "head", "hx", "hy", "fluff", "open", "eye", "beak", "foot", "tail", "squash", "sit", "lie", "rear", "dip", "run"] as const) o[key] = lerp(o[key], q[key], m);
     o.roll = q.roll;
     o.step = q.step;
@@ -1942,8 +2201,8 @@ export class Stage {
     if (!stable) K.drawPan(g, v, smoke, this.t);
     if (H.onHer(p.kind) && this.mode !== "clean" && p.adopted) H.drawHints(g, p);
     H.drawHome(g, v, p, { t: this.t, night: this.night, tint: this.foodTint, hazard: bad, bell: this.bell, crumbs: this.crumbs > 0, turn: this.wheel });
-    const messes = this.mode === "clean" ? this.messes : H.onHer(p.kind) || !p.adopted ? [] : Array.from({ length: Math.min(12, Math.floor((100 - p.clean) / 8)) }, (_, i) => H.messAt(p.kind, i, p.breed, SIZES[p.style.size]));
-    const over = p.kind === "fish" || H.onHer(p.kind);
+    const messes = H.onHer(p.kind) || !p.adopted ? [] : Array.from(this.mud, (_, i) => this.messAt(i)).filter((m) => m.left > 0.02);
+    const over = p.kind === "fish";
     if (!over) for (const x of messes) H.drawMess(g, p.kind, x);
     if (p.ill && p.ill.doses > 0) H.drawCare(g, p);
     const run = this.game?.run;
@@ -1983,13 +2242,7 @@ export class Stage {
     } else this.drawFarewell(g);
     H.drawFront(g, p, this.t, bad, this.lid);
     if (over)
-      messes.forEach((x, i) => {
-        const [mx, my] = this.whereIs(x, i);
-        g.save();
-        g.translate(mx - x.x, my - x.y);
-        H.drawMess(g, p.kind, x);
-        g.restore();
-      });
+      for (const x of messes) H.drawMess(g, p.kind, x);
     H.drawRing(g, bad, this.t);
     run?.front?.(g, this.t);
     if (this.cups) this.drawCups(g);
@@ -2189,7 +2442,7 @@ export class Stage {
     const ring = this.extra.prop === "hoop";
     if (ring) H.drawRingBack(g, this.at.x, den.y, 46);
     this.zoom += (this.extra.zoom - this.zoom) * 0.2;
-    const size = (run?.size ?? den.size) * this.zoom;
+    const size = (run?.size ?? den.size) * this.zoom * (this.lap ? 1 + (this.at.y / DEEP) * 0.3 : 1);
     const { act } = this;
     // The others have small bowls of their own, put down for the meal.
     if (this.guest && kind !== "fish" && (act.name === "eat" || act.name === "drink") && act.t < act.len) {
@@ -2203,10 +2456,10 @@ export class Stage {
     g.translate(this.at.x, den.y + this.at.y);
     g.scale(size, size);
     this.paintPet(g, this.pose);
-    if (this.mode === "clean")
-      for (const m of this.stuck) {
-        const on = this.puppet.spot(m.dot);
-        if (on) [m.x, m.y] = [this.at.x + on[0] * size, den.y + this.at.y + on[1] * size];
+    if (this.mode === "clean" && H.onHer(kind))
+      for (let i = 0; i < 12; i++) {
+        const [x, y] = this.puppet.place(i) ?? this.flatAt(i);
+        this.stuck[i] = [this.at.x + x * size, den.y + this.at.y + y * size];
       }
     if (this.extra.prop === "seed") drawThing(g, "sunflower", 26 * Math.sign(this.pose.face), -44, 0.62, 0.5);
     g.restore();
@@ -2238,9 +2491,30 @@ export class Stage {
       const flying = q.open > 0.5;
       if (!bird(kind) && kind !== "fish" && !flying) this.puppet.shade(g, q);
       if (this.puppet.here < 1) this.paintFlat(g, q);
+      this.puppet.mud = H.onHer(kind) && this.pet.adopted ? this.mud : undefined;
       if (this.puppet.paint(g, q, this.t)) return;
     }
     this.paintFlat(g, q);
+    if (H.onHer(kind) && this.pet.adopted && q.lie < 0.5) this.flatMud(g, q);
+  }
+  /** Where dirt number `i` is on the flat pet, in the units of her pose. */
+  private flatAt(i: number): [number, number] {
+    const { kind, breed } = this.pet;
+    const m = H.messAt(kind, i, breed);
+    const { size, y } = H.DENS[kind];
+    return [m.x / size, (m.y - y) / size];
+  }
+  private flatMud(g: Ctx, q: Pose) {
+    const { kind } = this.pet;
+    this.mud.forEach((left, i) => {
+      if (left < 0.02) return;
+      const [x, y] = this.flatAt(i);
+      g.save();
+      g.translate(q.x + x * q.face, q.y + y);
+      g.scale(0.85, 0.85);
+      H.drawMess(g, kind, { x: 0, y: 0, kind: i % 3, left: left * Math.min(1, Math.abs(q.face) * 1.4) });
+      g.restore();
+    });
   }
 
   /** The pet as she was before 3D: for a phone that can't draw it, and while the 3D one is being made. */
