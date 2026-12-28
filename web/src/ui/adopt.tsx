@@ -43,7 +43,7 @@ export function Adopt({ stage, pet, more }: { stage: Stage; pet: Pet; more: () =
   if (step === 1)
     return (
       <div className="mx-auto grid w-full max-w-[420px] gap-1.5">
-        <div className="grid grid-cols-2 gap-1" role="group" aria-label="Choose a breed">
+        <div className={`grid gap-1 ${BREEDS[pet.kind].length > 4 ? "grid-cols-3 landscape:grid-cols-2" : "grid-cols-2"}`} role="group" aria-label="Choose a breed">
           {BREEDS[pet.kind].map((b) => (
             <button key={b.id} type="button" aria-pressed={pet.breed === b.id} onClick={() => stage.dress(pet.kind, { breed: b.id })} className={`min-h-[48px] px-1 text-[15px] ${box(pet.breed === b.id)}`}>{b.name}</button>
           ))}

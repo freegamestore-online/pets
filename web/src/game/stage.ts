@@ -818,7 +818,7 @@ export class Stage {
   }
 
   startClean() {
-    if (this.pet.clean > 85.5) return this.say(this.sp.clean.already);
+    if (this.pet.clean > 93) return this.say(this.sp.clean.already);
     this.mode = "clean";
     this.was = this.pet.clean;
     this.stuck = [];
@@ -2458,7 +2458,7 @@ export class Stage {
     this.paintPet(g, this.pose);
     if (this.mode === "clean" && H.onHer(kind))
       for (let i = 0; i < 12; i++) {
-        const [x, y] = this.puppet.place(i) ?? this.flatAt(i);
+        const [x, y] = this.puppet.place(i) ?? this.flatAt(i, this.pose.lie);
         this.stuck[i] = [this.at.x + x * size, den.y + this.at.y + y * size];
       }
     if (this.extra.prop === "seed") drawThing(g, "sunflower", 26 * Math.sign(this.pose.face), -44, 0.62, 0.5);
@@ -2495,20 +2495,22 @@ export class Stage {
       if (this.puppet.paint(g, q, this.t)) return;
     }
     this.paintFlat(g, q);
-    if (H.onHer(kind) && this.pet.adopted && q.lie < 0.5) this.flatMud(g, q);
+    if (H.onHer(kind) && this.pet.adopted) this.flatMud(g, q);
   }
   /** Where dirt number `i` is on the flat pet, in the units of her pose. */
-  private flatAt(i: number): [number, number] {
+  private flatAt(i: number, lie = 0): [number, number] {
     const { kind, breed } = this.pet;
     const m = H.messAt(kind, i, breed);
     const { size, y } = H.DENS[kind];
-    return [m.x / size, (m.y - y) / size];
+    // Lying down, her body is lower, and the dirt with it.
+    const low = Math.min(1, lie);
+    return kind === "tortoise" ? [m.x / size, (m.y - y) / size] : [m.x / size, ((m.y - y) / size - (kind === "pony" ? 0 : 24) * (1 - low)) * (1 - low * 0.42)];
   }
   private flatMud(g: Ctx, q: Pose) {
     const { kind } = this.pet;
     this.mud.forEach((left, i) => {
       if (left < 0.02) return;
-      const [x, y] = this.flatAt(i);
+      const [x, y] = this.flatAt(i, q.lie);
       g.save();
       g.translate(q.x + x * q.face, q.y + y);
       g.scale(0.85, 0.85);
