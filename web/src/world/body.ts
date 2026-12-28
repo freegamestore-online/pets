@@ -83,6 +83,7 @@ const LID = (() => {
 })();
 
 export interface Shot {
+  mud?: import("./gl").Mud;
   easel: Easel;
   cam: M4;
   eye: V3;
@@ -94,7 +95,7 @@ export function show(k: Shot, a: Made, bones: M4[], where: M4, open = 1, puff = 
   const all = packed(bones.map((b) => times(where, b)));
   const s = Math.hypot(where[0]!, where[1]!, where[2]!);
   const { easel, cam, eye, lamp } = k;
-  for (const c of a.coats) easel.coat(c.coat, { ...c.look, layers: Math.max(4, Math.round(c.look.layers * fine)), length: c.look.length * s }, all, cam, eye, lamp, puff, wind);
+  for (const c of a.coats) easel.coat(c.coat, { ...c.look, layers: Math.max(4, Math.round(c.look.layers * fine)), length: c.look.length * s }, all, cam, eye, lamp, puff, wind, k.mud);
   for (const e of a.eyes) {
     const place = times(move(...e.p), turn(0, -e.out, e.up));
     if (open > 0.08) easel.eye(e, place, all, cam, eye, lamp);
@@ -108,7 +109,7 @@ export function show(k: Shot, a: Made, bones: M4[], where: M4, open = 1, puff = 
     cap(mix(shut, e.top, open), false, lid);
     cap(mix(-shut, e.low, open), true, lid);
   }
-  for (const q of a.solids) easel.solid(q.s, all, cam, eye, lamp, { both: q.both, see: q.see });
+  for (const q of a.solids) easel.solid(q.s, all, cam, eye, lamp, { both: q.both, see: q.see, mud: q.see ? undefined : k.mud });
 }
 
 export const present = (k: Shot, a: Animal, p: Pose, t: number, fine = 1) => {

@@ -14,6 +14,7 @@ const MOOD: Record<Mood, string> = {
   cross: "wants you to stop",
   wild: "is too excited",
   tired: "is tired",
+  caught: "is scared",
 };
 const HELP: Record<Mood, string> = {
   calm: "",
@@ -25,9 +26,10 @@ const HELP: Record<Mood, string> = {
   cross: "Lift your hand. Try a different spot later.",
   wild: "Keep your hand still until things calm down.",
   tired: "Time to go home for a rest.",
+  caught: "You caught her. Now stroke her slowly.",
 };
 const TOOLS: Record<Tool, string> = {
-  hand: "Stroke slowly with your finger. Tap the floor to call.",
+  hand: "Touch her quickly to make her run, then catch her. Stroke her slowly to be friends.",
   toy: "Tap the floor to throw the toy.",
   treat: "Tap the floor to put a treat there.",
 };
@@ -41,9 +43,10 @@ export function OutTask({ stage, s }: { stage: Stage; s: Snap }) {
   let title = `${name} ${MOOD[o.mood]}`;
   let text = HELP[o.mood] || TOOLS[o.tool];
   if (!HELP[o.mood] && o.tool === "toy" && kind === "cat") text = "Drag the feather along the floor. Go slowly, then stop.";
-  if (!HELP[o.mood] && o.tool === "hand" && bird) text = "Stroke slowly with one finger, on the head.";
+  if (!HELP[o.mood] && o.tool === "hand" && bird) text = "Touch her and she flies off. Hold your finger still and she may come to you.";
+  if (!HELP[o.mood] && o.tool === "hand" && kind === "tortoise") text = "Stroke the shell slowly. Tap the floor to call.";
   if (!HELP[o.mood] && o.tool === "treat" && bird) text = "Tap to put a treat on the stand.";
-  if (!HELP[o.mood] && o.tool === "hand" && kind === "dog") text = "Stroke with your finger, or swipe fast to play chase.";
+  if (!HELP[o.mood] && o.tool === "hand" && kind === "dog") text = "Touch her and she runs. Touch her on the run to catch her. Or stroke her slowly.";
   if (o.phase === "safe") {
     title = "Is it safe?";
     text = o.unsafe === 1 ? "One more thing could be dangerous. Find it and tap it." : `${o.unsafe} things here could be dangerous. Find them and tap them.`;
@@ -66,7 +69,7 @@ export function OutTask({ stage, s }: { stage: Stage; s: Snap }) {
   return (
     <div className="mx-auto grid w-full max-w-[420px] gap-1.5 text-center">
       <h2 className="truncate font-display text-[19px] font-bold leading-tight">{title}</h2>
-      <p className="min-h-[38px] text-[15px] leading-tight">{text}</p>
+      <p className="min-h-[38px] text-[15px] leading-tight">{he(s.pet.sex, text)}</p>
       {o.phase === "out" ? (
         <div className="flex gap-2 landscape:grid landscape:grid-cols-2">
           {tab("hand", "Hand", <Icon name="hand" size={22} />)}

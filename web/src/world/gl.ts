@@ -20,8 +20,8 @@ vec3 film(vec3 c){ c*=0.92; c=(c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14); return p
 const FUR_V = `
 attribute vec3 aPos, aNor, aComb; attribute vec4 aBone, aHold, aCol; attribute vec3 aMore;
 ${COMMON}
-uniform float uH, uLen, uLay, uDroop, uPuff; uniform vec2 uWind;
-varying vec3 vP, vN, vC, vW; varying vec4 vCol; varying vec2 vMore;
+uniform float uH, uLen, uLay, uDroop, uPuff, uMudR; uniform vec2 uWind; uniform vec4 uMud[12];
+varying vec3 vP, vN, vC, vW; varying vec4 vCol; varying vec3 vMore;
 void main(){
   vec4 r0=vec4(0.),r1=vec4(0.),r2=vec4(0.);
   for(int i=0;i<4;i++){ int b=int((i==0?aBone.x:i==1?aBone.y:i==2?aBone.z:aBone.w)+.5)*3; float w=i==0?aHold.x:i==1?aHold.y:i==2?aHold.z:aHold.w;
@@ -31,14 +31,19 @@ void main(){
   float lay=uLay*(1.-uPuff);
   vec3 d=N*(1.-lay*.72)+C*lay*(.35+uH*.65)+vec3(uWind.x,-uDroop*(.25+.75*uH)*smoothstep(3.,14.,L),uWind.y)*uH;
   vec3 W=P+d*L*uH;
-  vP=aPos; vN=N; vC=normalize(C*(.5+lay)+N*(1.-lay)*.6+vec3(0.,-uDroop*.4,0.)); vW=W; vCol=aCol; vMore=aMore.yz;
+  vP=aPos; vN=N; vC=normalize(C*(.5+lay)+N*(1.-lay)*.6+vec3(0.,-uDroop*.4,0.)); vW=W; vCol=aCol;
+  // How deep in dirt this point is. The far side has the same places a little further back.
+  float mud=0.;
+  if(uMudR>0.){ vec3 h=vec3(aPos.x+(aPos.z<0.?uMudR*.7:0.),aPos.y,abs(aPos.z));
+    for(int i=0;i<12;i++){ float s=uMud[i].w; if(s>0.) mud=max(mud,(1.-distance(h,uMud[i].xyz)/(uMudR*(.45+.55*s)))*min(1.,s*1.6)); } }
+  vMore=vec3(aMore.yz,mud);
   gl_Position=uCam*vec4(W,1.);
 }`;
 
 const FUR_F = `
 precision highp float;
-varying vec3 vP, vN, vC, vW; varying vec4 vCol; varying vec2 vMore;
-uniform float uH, uDense, uCurl;
+varying vec3 vP, vN, vC, vW; varying vec4 vCol; varying vec3 vMore;
+uniform float uH, uDense, uCurl, uMudR; uniform vec4 uMudCol;
 ${LIGHT}
 float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
 float n3(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
@@ -63,6 +68,12 @@ void main(){
   float deep=mix(.45,1.,vMore.y);
   vec3 col=vCol.rgb*vCol.rgb;
   col*=root*mix(1.,mix(.72,1.2,strand)*mix(.84,1.12,tuft),furry);
+  if(vMore.z>0.){
+    // Splashes with ragged edges, thicker in the middle, clinging to the tips of the hair.
+    float e=vMore.z*1.5+(n3(vP*(3.4/uMudR))-.5)*.9+(n3(vP*(9./uMudR))-.5)*.55;
+    float m=smoothstep(.22,.5,e)*uMudCol.a;
+    col=mix(col,uMudCol.rgb*mix(.62,1.25,n3(vP*(6./uMudR)+5.))*mix(.8,1.1,strand),m);
+  }
   float nl=dot(N,L);
   float wrap=clamp((nl+.38)/1.38,0.,1.); wrap*=wrap;
   float up=N.y*.5+.5;
@@ -80,18 +91,22 @@ void main(){
 const HARD_V = `
 attribute vec3 aPos, aNor; attribute vec4 aCol; attribute vec4 aHow;
 ${COMMON}
-uniform mat4 uPlace; uniform float uB; 
+uniform mat4 uPlace; uniform float uB, uMudR; uniform vec4 uMud[12];
 varying vec3 vN, vW, vO; varying vec4 vCol, vHow;
 void main(){
   int b=int((uB<0.?aHow.w:uB)+.5)*3; vec4 l=uPlace*vec4(aPos,1.); vec3 n=(uPlace*vec4(aNor,0.)).xyz;
   vec3 W=carry(uBone[b],uBone[b+1],uBone[b+2],l.xyz,1.); vN=carry(uBone[b],uBone[b+1],uBone[b+2],n,0.);
-  vW=W; vO=aPos; vCol=aCol; vHow=aHow; gl_Position=uCam*vec4(W,1.);
+  vW=W; vO=aPos; vCol=aCol; vHow=aHow;
+  float mud=0.;
+  if(uMudR>0.){ vec3 h=vec3(aPos.x+(aPos.z<0.?uMudR*.7:0.),aPos.y,abs(aPos.z));
+    for(int i=0;i<12;i++){ float s=uMud[i].w; if(s>0.) mud=max(mud,(1.-distance(h,uMud[i].xyz)/(uMudR*(.45+.55*s)))*min(1.,s*1.6)); } }
+  vHow.w=mud; gl_Position=uCam*vec4(W,1.);
 }`;
 
 const HARD_F = `
 precision highp float;
 varying vec3 vN, vW, vO; varying vec4 vCol, vHow;
-uniform float uMode; uniform vec3 uIris, uIris2; uniform vec3 uPupil; uniform vec4 uTint;
+uniform float uMode; uniform vec3 uIris, uIris2; uniform vec3 uPupil; uniform vec4 uTint; uniform float uMudR; uniform vec4 uMudCol;
 ${LIGHT}
 float h2(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }
 float n2(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
@@ -122,6 +137,11 @@ void main(){
     c+=uSky*.30*smoothstep(.1,.9,RR.y)*(.25+pow(1.-clamp(dot(N,V),0.,1.),3.));
     c+=uGround*.12*smoothstep(0.,-.8,RR.y);
     gl_FragColor=vec4(film(c),1.); return;
+  }
+  if(vHow.w>0.){
+    vec2 s=(vO.xy+vO.z*vec2(.71,.63))/uMudR;
+    float e=vHow.w*1.5+(n2(s*3.4)-.5)*.9+(n2(s*9.)-.5)*.55, m=smoothstep(.22,.5,e)*uMudCol.a;
+    col=mix(col,uMudCol.rgb*mix(.35,.9,n2(s*7.)),m); gloss*=1.-.8*m;
   }
   float nl=clamp((dot(N,L)+.25)/1.25,0.,1.);
   vec3 lit=uKeyCol*nl*open+mix(uGround,uSky,N.y*.5+.5)*open;
@@ -184,6 +204,13 @@ export interface EyeLook {
   iris2: V3;
   /** Half width, half height of the pupil and the edge of the iris, 0 to 1. */
   pupil: V3;
+}
+
+/** Dirt on a coat: twelve places (the middle, and how much of it there is, 0 to 1), how wide one is, and its colour. */
+export interface Mud {
+  at: Float32Array;
+  r: number;
+  col: [number, number, number, number];
 }
 
 export interface Lamp {
@@ -351,7 +378,15 @@ export class Easel {
     gl.uniform3fv(at("uGround"), lamp.ground);
   }
 
-  coat(c: Coat, look: FurLook, bones: Float32Array, cam: M4, eye: V3, lamp: Lamp, puff = 0, wind: [number, number] = [0, 0]) {
+  private dirty(at: (n: string) => WebGLUniformLocation | null, mud?: Mud) {
+    const gl = this.gl;
+    gl.uniform1f(at("uMudR"), mud?.r ?? 0);
+    if (!mud) return;
+    gl.uniform4fv(at("uMud[0]"), mud.at);
+    gl.uniform4fv(at("uMudCol"), mud.col);
+  }
+
+  coat(c: Coat, look: FurLook, bones: Float32Array, cam: M4, eye: V3, lamp: Lamp, puff = 0, wind: [number, number] = [0, 0], mud?: Mud) {
     const gl = this.gl;
     let b = this.made.get(c);
     if (!b) {
@@ -372,6 +407,7 @@ export class Easel {
     gl.uniform1f(at("uCurl"), look.curl);
     gl.uniform1f(at("uPuff"), puff);
     gl.uniform2fv(at("uWind"), wind);
+    this.dirty(at, mud);
     gl.disable(gl.BLEND);
     this.use(b);
     for (let i = 0; i <= look.layers; i++) {
@@ -390,12 +426,13 @@ export class Easel {
   }
 
   /** A plain mesh. `place` moves it inside its bone. */
-  solid(s: Solid, bones: Float32Array, cam: M4, eye: V3, lamp: Lamp, how: { bone?: number; place?: M4; tint?: [number, number, number, number]; both?: boolean; see?: boolean } = {}) {
+  solid(s: Solid, bones: Float32Array, cam: M4, eye: V3, lamp: Lamp, how: { bone?: number; place?: M4; tint?: [number, number, number, number]; both?: boolean; see?: boolean; mud?: Mud } = {}) {
     const gl = this.gl;
     let b = this.made.get(s);
     if (!b) this.made.set(s, (b = this.solidBuf(s)));
     const at = this.tough(bones, cam, eye, lamp);
     gl.uniform1f(at("uMode"), 0);
+    this.dirty(at, how.mud);
     gl.uniform1f(at("uB"), how.bone ?? -1);
     gl.uniform4fv(at("uTint"), how.tint ?? [1, 1, 1, 1]);
     gl.uniformMatrix4fv(at("uPlace"), false, how.place ?? ident());
@@ -415,6 +452,7 @@ export class Easel {
     const gl = this.gl;
     const at = this.tough(bones, cam, eye, lamp);
     gl.uniform1f(at("uMode"), 1);
+    this.dirty(at);
     gl.uniform1f(at("uB"), e.bone);
     gl.uniform4fv(at("uTint"), [1, 1, 1, 1]);
     gl.uniformMatrix4fv(at("uPlace"), false, times(place, new Float32Array([e.r, 0, 0, 0, 0, e.r, 0, 0, 0, 0, e.r, 0, 0, 0, 0, 1])));

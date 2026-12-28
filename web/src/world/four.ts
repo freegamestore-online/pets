@@ -245,8 +245,13 @@ export function hold(f: Frame, w: Ways, p: Pose, t: number, size: number, height
   o.x += p.hx * 0.25;
   o.y -= p.squash * 0.8;
   const spin = p.roll > 0.01 && p.roll < 0.99 ? p.roll * Math.PI * 2 : 0;
+  // On her back she lies flat, head on the floor too.
+  const over = spin ? (1 - Math.cos(spin)) / 2 : 0;
+  o.neck = mix(o.neck, -1.12, over);
+  o.head = mix(o.head, 0.25, over);
+  const axis = height * mix(0.42, 0.24, clamp(p.lie));
   let place = times(move(p.x, -p.y, 0), turn(0, way(p), 0));
-  if (spin) place = times(place, times(move(0, height * 0.42, 0), times(turn(spin, 0, 0), move(0, -height * 0.42, 0))));
+  if (spin) place = times(place, times(move(0, axis, 0), times(turn(spin, 0, 0), move(0, -axis, 0))));
   if (p.lean) place = times(place, turn(0, 0, -p.lean * 0.35));
   place = times(place, new Float32Array([size, 0, 0, 0, 0, size, 0, 0, 0, 0, size, 0, 0, 0, 0, 1]));
   return { bones: bonesOf(f, o), place, open: clamp(p.eye), puff: clamp(p.fluff) };

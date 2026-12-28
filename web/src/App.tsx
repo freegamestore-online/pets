@@ -1,5 +1,6 @@
 import { OutTask } from "./ui/outing";
 import { GameShell, GameTopbar, useSound } from "@freegamestore/games";
+import * as F from "./game/family";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { dressPage, watch } from "./game/copy";
 import { RULES, type Topic, VOICE } from "./game/guides";
@@ -157,6 +158,7 @@ function Kitchen({ stage, s, startOver }: { stage: Stage; s: Snap; startOver: ()
         {free && !open && !page && !s.hazard && (
           <div className="pointer-events-none absolute inset-x-2 bottom-2 flex justify-center [&>*]:pointer-events-auto">
             <Urgent stage={stage} pet={p} homes={() => setOpen("homes")} />
+            {s.chase && !F.tense(p) && !F.grown(p) && !S.isNight(p) && <Btn look="main" className="shadow-lg" onClick={() => stage.start("out")}>{he(p.sex, p.kind === "dog" || p.kind === "cat" ? "Chase her round the big room" : p.kind === "pony" ? "Chase her in the field" : p.kind === "tortoise" ? "Take her to the garden" : "Let her out to run")}</Btn>}
           </div>
         )}
         {(free || !p.adopted) && !open && !page && !s.hazard && (
