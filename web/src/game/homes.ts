@@ -4,7 +4,7 @@ import { bodyAt } from "./beast";
 import * as N from "./homes2";
 import { box, bunting, ell, shadow } from "./homes2";
 import * as K from "./kitchen";
-import type { Pet } from "./sim";
+import { coated, type Pet } from "./sim";
 import type { Kind } from "./species";
 import { drawThing } from "./things";
 import { shellAt } from "./tortoise";
@@ -601,7 +601,7 @@ export function drawCare(g: Ctx, p: Pet) {
 /* ---------- mess ---------- */
 
 /** Some mess is on her: rub or brush it off her coat. The rest is around her. */
-export const onHer = (k: Kind) => k === "dog" || k === "cat" || k === "pony" || k === "tortoise";
+export const onHer = coated;
 
 export function messAt(k: Kind, i: number, breed = "", grown = 1): K.Mess {
   if (k === "budgie" || k === "parrot") return K.messAt(i);
@@ -622,7 +622,7 @@ export function messAt(k: Kind, i: number, breed = "", grown = 1): K.Mess {
 
 export function drawMess(g: Ctx, k: Kind, m: K.Mess) {
   if (k === "budgie" || k === "parrot") return K.drawMess(g, m);
-  const r = rng(Math.round(Math.abs(m.x) * 10) + 3);
+  const r = rng(Math.round(Math.abs(m.x) * 10) + 3 + m.kind * 31);
   g.save();
   g.translate(m.x, m.y);
   g.globalAlpha = Math.max(0, m.left);
@@ -678,9 +678,12 @@ export function drawMess(g: Ctx, k: Kind, m: K.Mess) {
 
 /** Muddy prints or stray fluff on the floor, a hint that she needs a bath or a brush. */
 export function drawHints(g: Ctx, p: Pet) {
-  const n = Math.floor((100 - p.clean) / 14);
+  // Each one fades in slowly, and fades again after a wash.
+  const n = (100 - p.clean) / 14 - 0.6;
   const r = rng(17);
+  g.save();
   for (let i = 0; i < n; i++) {
+    g.globalAlpha = Math.min(1, n - i);
     const x = -130 + ((i * 97) % 260);
     const y = 96 + ((i * 31) % 62);
     if (p.kind === "tortoise") {
@@ -708,6 +711,7 @@ export function drawHints(g: Ctx, p: Pet) {
       }
     }
   }
+  g.restore();
 }
 
 /** A hoop to swim through: the far half behind her, the near half in front. */

@@ -105,7 +105,7 @@ export function fresh(old?: Pet, kind: Kind = old?.kind ?? "dog"): Pet {
     food: 26,
     water: 20,
     fun: 60,
-    clean: 75,
+    clean: 90,
     rest: 95,
     health: 100,
     ill: null,
@@ -249,7 +249,8 @@ function home(p: Pet, d: number, away: boolean) {
   const young = p.litter ? 1.1 + p.litter.coats.length * 0.06 : [p, ...p.mates].some((m) => m.due !== undefined) ? 1.15 : 1;
   p.food = clamp(p.food - DROP.food * (more.food ?? 1) * (1 + n * 0.35) * young * d * slow);
   p.water = clamp(p.water - DROP.water * (more.water ?? 1) * (1 + n * 0.35) * young * d * slow);
-  p.clean = clamp(p.clean - DROP.clean * (more.clean ?? 1) * (1 + n * 0.5) * d * slow);
+  // A coat gets dirty slowly by itself: it's walks that bring the mud. A cage, a pen or a tank gets dirty all day long.
+  p.clean = clamp(p.clean - (coated(p.kind) ? 20 : DROP.clean) * (more.clean ?? 1) * (coated(p.kind) ? 1 : 1 + n * 0.5) * d * slow);
   // Sleeping with the light on is poor sleep.
   p.rest = clamp(p.rest + (p.asleep ? (p.lights ? 150 : 260) : -DROP.rest * (more.rest ?? 1)) * d);
 }
@@ -318,7 +319,7 @@ export function feed(p: Pet, f: Food): string {
     p.fun = clamp(p.fun + (bored ? 0 : f.joy));
     love(p, bored ? 0.5 : 2);
   });
-  p.clean = clamp(p.clean - 3);
+  if (!coated(p.kind)) p.clean = clamp(p.clean - 3);
   p.coins += 1;
   return bored ? `${f.name} again? She'd like a change.` : treat ? `${f.name}! Her favourite.` : p.kind === "fish" ? "Gulp, gulp." : "Yum, yum.";
 }
@@ -332,8 +333,19 @@ export function pour(p: Pet, level: number) {
   }
 }
 
-export function scrub(p: Pet) {
-  if (p.clean < 85) {
+/** These get dirty themselves, and are washed or brushed. For the others it's their home that needs cleaning. */
+export const coated = (k: Kind) => k === "dog" || k === "cat" || k === "pony" || k === "tortoise";
+
+/** `n` of dirt from a walk. */
+export const muddy = (p: Pet, n: number) => void (p.clean = clamp(p.clean - n));
+
+/** How many of the twelve dirty places there are at this score, as a number that moves smoothly, and back again. */
+export const dirtOf = (clean: number) => 12 * (Math.max(0, 100 - clean) / 100) ** 1.3;
+export const cleanOf = (dirt: number) => 100 - 100 * (Math.min(12, Math.max(0, dirt)) / 12) ** (1 / 1.3);
+
+/** All clean. `was` is how clean she was before the washing began. */
+export function scrub(p: Pet, was = p.clean) {
+  if (was < 85.5) {
     each(p, () => love(p, 2));
     p.coins += 2;
   }
